@@ -1,38 +1,156 @@
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../providers/auth_provider.dart';
-import 'home_screen.dart';
-import 'role_selection_screen.dart'; // 1. استدعينا شاشة اختيار الدور
+import '../theme/garage_theme.dart';
 
-class AuthWrapper extends StatelessWidget {
+import '../services/auth_service.dart';
+import 'driver_dashboard_screen.dart';
+import 'home_screen.dart';
+import 'role_selection_screen.dart';
+import 'workshop_main_screen.dart';
+
+class AuthWrapper extends StatefulWidget {
   const AuthWrapper({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final authProvider = context.watch<AuthProvider>();
+  State<AuthWrapper> createState() => _AuthWrapperState();
+}
 
-    return StreamBuilder(
-      stream: authProvider.authStateChanges,
-      builder: (context, snapshot) {
-        // لسا بيحمّل
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            backgroundColor: Color(0xFF243141),
-            body: Center(
-              child: CircularProgressIndicator(color: Color(0xFFF39C12)),
-            ),
-          );
-        }
+class _AuthWrapperState extends State<AuthWrapper> {
+  final _authService = AuthService();
+  late final _authState = _authService.authStateChanges;
 
-        // مسجّل دخول
-        if (snapshot.hasData && snapshot.data != null) {
-          return const CustomerMainScreen();
-        }
+  @override
+  Widget build(BuildContext context) => StreamBuilder<User?>(
+    stream: _authState,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return _AuthMessage(
+          message: 'ui_could_not_verify_your_sign_in_session'.tr(
+            context: context,
+          ),
+        );
+      }
+      if (snapshot.connectionState == ConnectionState.waiting) {
+        return const _AuthLoading();
+      }
+      final user = snapshot.data;
+      if (user == null) return const RoleSelectionScreen();
+      return _VerifiedSession(
+        key: ValueKey(user.uid),
+        authService: _authService,
+        user: user,
+      );
+    },
+  );
+}
 
-        // مش مسجّل
-        // 2. التعديل هون: رح يوديه على شاشة اختيار الدور مباشرة
-        return const RoleSelectionScreen();
-      },
-    );
+class _VerifiedSession extends StatefulWidget {
+  const _VerifiedSession({
+    super.key,
+    required this.authService,
+    required this.user,
+  });
+
+  final AuthService authService;
+  final User user;
+
+  @override
+  State<_VerifiedSession> createState() => _VerifiedSessionState();
+}
+
+class _VerifiedSessionState extends State<_VerifiedSession> {
+  late final _role = widget.authService.getSessionRole(widget.user);
+
+  Future<void> _signOut() async {
+    try {
+      await widget.authService.signOut();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('ui_could_not_sign_out_try_again'.tr(context: context)),
+        ),
+      );
+    }
   }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<String>(
+    future: _role,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const _AuthLoading();
+      }
+
+      if (widget.authService.currentUser?.uid != widget.user.uid) {
+        return const _AuthLoading();
+      }
+      switch (snapshot.data) {
+        case 'customer':
+          return const CustomerMainScreen();
+        case 'workshop':
+          return const WorkshopMainScreen();
+        case 'driver':
+          return DriverDashboardScreen(onSignOut: _signOut);
+      }
+      final error = snapshot.error;
+      return _AuthMessage(
+        message: switch (error) {
+          FirebaseAuthException() => widget.authService.getErrorMessage(
+            error.code,
+          ),
+          null => widget.authService.getErrorMessage('invalid-user-profile'),
+          _ => 'ui_could_not_verify_your_account_check_your_con'.tr(
+            context: context,
+          ),
+        },
+        onSignOut: _signOut,
+      );
+    },
+  );
+}
+
+class _AuthLoading extends StatelessWidget {
+  const _AuthLoading();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: context.garageColors.background,
+    body: Center(
+      child: CircularProgressIndicator(color: context.garageColors.accent),
+    ),
+  );
+}
+
+class _AuthMessage extends StatelessWidget {
+  const _AuthMessage({required this.message, this.onSignOut});
+
+  final String message;
+  final VoidCallback? onSignOut;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: context.garageColors.background,
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.garageColors.textPrimary),
+            ),
+            if (onSignOut != null)
+              TextButton(
+                onPressed: onSignOut,
+                child: Text('driver_sign_out'.tr()),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

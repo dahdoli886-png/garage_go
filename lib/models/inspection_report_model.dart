@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'firestore_values.dart';
 import 'inspection_item_model.dart';
 
 enum InspectionReportStatus { draft, awaitingApproval, reviewed }
@@ -49,23 +50,32 @@ class InspectionReport {
 
   // تحويل بيانات Firestore إلى InspectionReport
   factory InspectionReport.fromMap(String id, Map<String, dynamic> data) {
-    final statusName = data['status'] as String? ?? 'draft';
+    final statusName = data['status'];
+    final rawItems = data['items'];
+    final createdAt = data['createdAt'];
+    if (rawItems != null && rawItems is! List ||
+        createdAt != null && createdAt is! Timestamp ||
+        statusName != null && statusName is! String) {
+      throw const FormatException('Invalid inspection report fields');
+    }
 
     return InspectionReport(
       id: id,
-      orderId: data['orderId'] as String? ?? '',
-      workshopId: data['workshopId'] as String? ?? '',
-      items: (data['items'] as List<dynamic>? ?? [])
-          .map(
-            (item) =>
-                InspectionItem.fromMap(Map<String, dynamic>.from(item as Map)),
-          )
-          .toList(),
+      orderId: firestoreString(data['orderId']) ?? '',
+      workshopId: firestoreString(data['workshopId']) ?? '',
+      items: [
+        if (rawItems is List)
+          for (final item in rawItems)
+            if (item is Map<String, dynamic>)
+              InspectionItem.fromMap(item)
+            else
+              throw const FormatException('Invalid inspection item'),
+      ],
       status: InspectionReportStatus.values.firstWhere(
         (value) => value.name == statusName,
         orElse: () => InspectionReportStatus.draft,
       ),
-      createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      createdAt: createdAt is Timestamp ? createdAt.toDate() : DateTime.now(),
     );
   }
 }

@@ -1,4 +1,6 @@
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/material.dart';
+import '../theme/garage_theme.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/auth_service.dart';
 
@@ -34,9 +36,13 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
       if (mounted) {
         // إظهار سناك بار أخضر بالنجاح
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني.'),
-            backgroundColor: Colors.green,
+          SnackBar(
+            content: Text(
+              'ui_a_password_reset_link_was_sent_to_your_email'.tr(
+                context: context,
+              ),
+            ),
+            backgroundColor: context.garageColors.successSurface,
             duration: Duration(seconds: 4),
           ),
         );
@@ -47,15 +53,20 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
       if (mounted) {
         String errorMsg = _authService.getErrorMessage(e.code);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(errorMsg), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(errorMsg),
+            backgroundColor: context.garageColors.errorSurface,
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('حدث خطأ في الاتصال، حاول مجدداً'),
-            backgroundColor: Colors.red,
+          SnackBar(
+            content: Text(
+              'ui_connection_failed_try_again'.tr(context: context),
+            ),
+            backgroundColor: context.garageColors.errorSurface,
           ),
         );
       }
@@ -67,14 +78,14 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF243141),
+      backgroundColor: context.garageColors.background,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(
+          icon: Icon(
             Icons.arrow_back_ios_new_rounded,
-            color: Colors.white,
+            color: context.garageColors.textPrimary,
           ),
           onPressed: () => Navigator.pop(context),
         ),
@@ -94,32 +105,34 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF39C12).withValues(alpha: 0.15),
+                          color: context.garageColors.iconSurface,
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.lock_reset_rounded, // أيقونة إعادة تعيين القفل
                           size: 40,
-                          color: Color(0xFFF39C12),
+                          color: context.garageColors.accent,
                         ),
                       ),
                       const SizedBox(height: 24),
-                      const Text(
-                        'نسيت كلمة المرور؟',
+                      Text(
+                        'ui_forgot_your_password_2'.tr(context: context),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 28,
                           fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          color: context.garageColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 10),
-                      const Text(
-                        'لا تقلق! أدخل بريدك الإلكتروني المسجل وسنرسل لك رابطاً لإعادة تعيين كلمة المرور الخاصة بك.',
+                      Text(
+                        'ui_enter_your_account_email_to_receive_a_passwo'.tr(
+                          context: context,
+                        ),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 15,
-                          color: Colors.white70,
+                          color: context.garageColors.textSecondary,
                           height: 1.5,
                         ),
                       ),
@@ -132,21 +145,31 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
                 TextFormField(
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
-                  style: const TextStyle(color: Colors.white),
-                  validator: (val) => (val == null || val.isEmpty) ? 'يرجى إدخال البريد الإلكتروني' : null,
+                  style: TextStyle(color: context.garageColors.textPrimary),
+                  validator: (val) => (val == null || val.isEmpty)
+                      ? 'ui_enter_your_email'.tr(context: context)
+                      : null,
                   decoration: InputDecoration(
-                    hintText: 'البريد الإلكتروني',
-                    hintStyle: const TextStyle(color: Colors.white38),
-                    prefixIcon: const Icon(Icons.email_outlined, color: Colors.white54),
+                    hintText: 'email_hint'.tr(),
+                    hintStyle: TextStyle(
+                      color: context.garageColors.textDisabled,
+                    ),
+                    prefixIcon: Icon(
+                      Icons.email_outlined,
+                      color: context.garageColors.textSecondary,
+                    ),
                     filled: true,
-                    fillColor: const Color(0xFF2D3E53),
+                    fillColor: context.garageColors.surfaceRaised,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
                       borderSide: BorderSide.none,
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
-                      borderSide: const BorderSide(color: Color(0xFFF39C12), width: 1.5),
+                      borderSide: BorderSide(
+                        color: context.garageColors.accent,
+                        width: 1.5,
+                      ),
                     ),
                   ),
                 ),
@@ -159,21 +182,25 @@ class _PasswordResetScreenState extends State<PasswordResetScreen> {
                   child: ElevatedButton(
                     onPressed: _isLoading ? null : _handleResetPassword,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFF39C12),
+                      backgroundColor: context.garageColors.accentFill,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
                       elevation: 5,
-                      shadowColor: const Color(0xFFF39C12).withValues(alpha: 0.5),
+                      shadowColor: context.garageColors.accent.withValues(
+                        alpha: 0.5,
+                      ),
                     ),
                     child: _isLoading
-                        ? const CircularProgressIndicator(color: Colors.white)
-                        : const Text(
-                            'إرسال الرابط',
+                        ? CircularProgressIndicator(
+                            color: context.garageColors.accent,
+                          )
+                        : Text(
+                            'ui_send_reset_link'.tr(context: context),
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: Colors.white,
+                              color: GarageColors.onAccent,
                             ),
                           ),
                   ),

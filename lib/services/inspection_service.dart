@@ -3,10 +3,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../models/inspection_item_model.dart';
 import '../models/inspection_report_model.dart';
+import 'inspection_report_storage.dart';
+import 'order_notification.dart';
+import 'order_service.dart';
 
 class InspectionService {
+  static const maximumItems = 4;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
   CollectionReference<Map<String, dynamic>> _reports(String orderId) {
@@ -22,171 +25,156 @@ class InspectionService {
       ? InspectionReportStatus.awaitingApproval
       : InspectionReportStatus.reviewed;
 
-  // حفظ تقرير جديد وإرساله للزبون
   Future<String> createReport({
     required String orderId,
     required List<InspectionItem> items,
   }) async {
-    final user = _auth.currentUser;
-
-    if (user == null) {
-      throw StateError('Please log in first.');
+    if (items.isEmpty || items.length > maximumItems) {
+      throw const InspectionActionException('f3_item_limit');
     }
-
-    if (items.isEmpty) {
-      throw ArgumentError('Add at least one inspection item.');
-    }
-
-    // التحقق من صحة بيانات القطع
-    final itemIds = <String>{};
-
+    final uid = _verifiedUid();
+    final ids = <String>{};
     for (final item in items) {
-      if (item.id.trim().isEmpty || item.name.trim().isEmpty) {
-        throw ArgumentError('Each inspection item needs an ID and name.');
-      }
-
-      if (!itemIds.add(item.id)) {
-        throw ArgumentError('Duplicate inspection item ID: ${item.id}');
-      }
-
-      if (!item.partPrice.isFinite ||
+      final image = item.imageUrl;
+      final uri = image == null ? null : Uri.tryParse(image);
+      if (item.id.trim().isEmpty ||
+          !ids.add(item.id) ||
+          item.name.trim().isEmpty ||
+          item.name.length > 200 ||
+          item.notes.length > 4000 ||
+          !item.partPrice.isFinite ||
           !item.laborCost.isFinite ||
           item.partPrice < 0 ||
-          item.laborCost < 0) {
-        throw ArgumentError('Prices must be valid and non-negative.');
-      }
-
-      final expectedStatus = item.requiresApproval
-          ? PartApprovalStatus.pending
-          : PartApprovalStatus.notRequired;
-
-      if (item.approvalStatus != expectedStatus) {
-        throw StateError('Invalid initial approval status for ${item.name}.');
-      }
-
-      if (!item.requiresApproval && item.totalCost != 0) {
-        throw StateError('Healthy items cannot have repair charges.');
+          item.laborCost < 0 ||
+          item.partPrice > 1000000000000 ||
+          item.laborCost > 1000000000000 ||
+          (image != null &&
+              (uri == null ||
+                  uri.scheme != 'https' ||
+                  uri.host.isEmpty ||
+                  image.length > 2048)) ||
+          item.approvalStatus !=
+              (item.requiresApproval
+                  ? PartApprovalStatus.pending
+                  : PartApprovalStatus.notRequired)) {
+        throw const InspectionActionException('f3_invalid_item');
       }
     }
-
-    final initialStatus = initialReportStatus(items);
     final orderRef = _firestore.collection('orders').doc(orderId);
-
     final reportRef = _reports(orderId).doc();
-
-    // استخدام Transaction لضمان عدم إنشاء تقريرين
-    // لنفس الطلب عند إرسال طلبين بنفس الوقت
-    await _firestore.runTransaction((transaction) async {
-      final orderSnapshot = await transaction.get(orderRef);
-
-      if (!orderSnapshot.exists) {
-        throw StateError('Order not found.');
+    final status = initialReportStatus(items).name;
+    final parts = items.map((item) => item.toMap()).toList();
+    await _firestore.runTransaction((tx) async {
+      final order = (await tx.get(orderRef)).data();
+      if (_auth.currentUser?.uid != uid ||
+          order == null ||
+          order['workshopId'] != uid) {
+        throw const InspectionActionException('f3_access_denied');
       }
-
-      final order = orderSnapshot.data()!;
-
-      // التأكد أن الورشة مسؤولة عن الطلب
-      if (order['workshopId'] != user.uid) {
-        throw StateError('You are not assigned to this order.');
-      }
-
-      // يجب أن يكون الطلب في مرحلة الفحص
+      _requireDelivery(order);
       if (order['status'] != 'inspecting') {
-        throw StateError('Order must be in inspecting status.');
+        throw const InspectionActionException('f3_status_unavailable');
       }
-
-      // منع إنشاء تقرير جديد إذا كان تقرير موجود
-      final existingReportId = order['inspectionReportId'];
-
-      if (existingReportId is String && existingReportId.isNotEmpty) {
-        throw StateError('An inspection report already exists for this order.');
+      final existing = order['inspectionReportId'];
+      if (existing != null && existing != '') {
+        throw const InspectionActionException('f3_report_exists');
       }
-
-      // إنشاء تقرير الفحص
-      final report = InspectionReport(
-        id: reportRef.id,
-        orderId: orderId,
-        workshopId: user.uid,
-        items: items,
-        status: initialStatus,
-        createdAt: DateTime.now(),
-      );
-
-      // حفظ التقرير
-      transaction.set(reportRef, report.toMap());
-
-      // ربط التقرير بالطلب
-      transaction.update(orderRef, {
-        'inspectionReportId': reportRef.id,
-        'inspectionStatus': initialStatus.name,
+      tx.set(reportRef, {
+        'orderId': orderId,
+        'workshopId': uid,
+        'items': parts,
+        'status': status,
+        'createdAt': FieldValue.serverTimestamp(),
       });
+      tx.update(orderRef, {
+        'inspectionReportId': reportRef.id,
+        'inspectionStatus': status,
+      });
+      if (status == 'awaitingApproval') {
+        writeOrderNotification(
+          tx,
+          orderRef,
+          order['customerId'],
+          'inspectionReady',
+        );
+      }
     });
-
     return reportRef.id;
   }
 
-  /// Application-level checks only; open Firestore Rules still allow bypasses.
   Future<void> decideItem({
     required String orderId,
     required String reportId,
     required String itemId,
     required PartApprovalStatus decision,
   }) async {
-    final uid = _auth.currentUser?.uid;
-    if (uid == null) {
-      throw const InspectionDecisionException('يرجى تسجيل الدخول مجدداً.');
-    }
-    if ([
-      orderId,
-      reportId,
-      itemId,
-    ].any((id) => id.trim().isEmpty || id.contains('/'))) {
-      throw const InspectionDecisionException(
-        'معرّفات الطلب أو التقرير أو القطعة غير صالحة.',
-      );
-    }
+    final uid = _verifiedUid();
     final orderRef = _firestore.collection('orders').doc(orderId);
     final reportRef = _reports(orderId).doc(reportId);
-    await _firestore.runTransaction((transaction) async {
-      final orderSnapshot = await transaction.get(orderRef);
-      final reportSnapshot = await transaction.get(reportRef);
-      final order = orderSnapshot.data();
-      final report = reportSnapshot.data();
-      if (_auth.currentUser?.uid != uid || order == null || report == null) {
-        throw const InspectionDecisionException(
-          'الطلب أو التقرير غير موجود، أو تغيّرت جلسة الدخول.',
-        );
+    await _firestore.runTransaction((tx) async {
+      final order = (await tx.get(orderRef)).data();
+      final report = (await tx.get(reportRef)).data();
+      if (_auth.currentUser?.uid != uid ||
+          order == null ||
+          order['customerId'] != uid) {
+        throw const InspectionActionException('f3_access_denied');
       }
-      if (order['customerId'] != uid) {
-        throw const InspectionDecisionException(
-          'لا يمكنك اتخاذ قرار لطلب تابع لمستخدم آخر.',
-        );
-      }
-      if (order['inspectionReportId'] != reportId ||
+      _requireDelivery(order);
+      if (report == null ||
+          order['inspectionReportId'] != reportId ||
           report['orderId'] != orderId ||
-          report['workshopId'] is! String ||
-          report['workshopId'] == 'all' ||
           report['workshopId'] != order['workshopId']) {
-        throw const InspectionDecisionException(
-          'بيانات ربط تقرير الفحص غير متطابقة.',
-        );
+        throw const InspectionActionException('f3_invalid_report');
       }
       if (!['inspecting', 'pending_approval'].contains(order['status']) ||
           order['inspectionStatus'] != 'awaitingApproval' ||
           report['status'] != 'awaitingApproval') {
-        throw const InspectionDecisionException(
-          'التقرير لم يعد متاحاً لاتخاذ القرارات.',
+        throw const InspectionActionException('f3_decision_unavailable');
+      }
+      final parts = report['items'];
+      final version = report['schemaVersion'];
+      if (version == 2 || (parts is List && parts.length > maximumItems)) {
+        throw const InspectionActionException('f3_historical_report_read_only');
+      }
+      final InspectionDecisionResult result;
+      try {
+        result = prepareItemDecision(
+          rawItems: parts,
+          itemId: itemId,
+          decision: decision,
+        );
+      } on InspectionDecisionException {
+        throw const InspectionActionException('f3_decision_unavailable');
+      }
+      final status = result.reviewed ? 'reviewed' : 'awaitingApproval';
+      tx.update(reportRef, {'items': result.items, 'status': status});
+      if (result.reviewed) {
+        tx.update(orderRef, {'inspectionStatus': status});
+        writeOrderNotification(
+          tx,
+          orderRef,
+          order['workshopId'],
+          'inspectionDecided',
         );
       }
-      final result = prepareItemDecision(
-        rawItems: report['items'],
-        itemId: itemId,
-        decision: decision,
-      );
-      final status = result.reviewed ? 'reviewed' : 'awaitingApproval';
-      transaction.update(reportRef, {'items': result.items, 'status': status});
-      transaction.update(orderRef, {'inspectionStatus': status});
     });
+  }
+
+  String _verifiedUid() {
+    final user = _auth.currentUser;
+    if (user == null || !user.emailVerified) {
+      throw const InspectionActionException('f3_sign_in');
+    }
+    return user.uid;
+  }
+
+  static void _requireDelivery(Map<String, dynamic> order) {
+    if (!WorkshopWorkflow.pickupAllowsInspection(
+      remotePickup: order['remotePickup'] == true,
+      pickupStatus: order['pickupStatus'],
+    )) {
+      throw const InspectionActionException('f3_delivery_required');
+    }
   }
 
   /// Uses server-read maps so unknown fields and all unrelated values survive.
@@ -266,33 +254,25 @@ class InspectionService {
     return InspectionDecisionResult(items: items, reviewed: reviewed);
   }
 
-  // جلب تقرير فحص محدد
-  Future<InspectionReport?> getReport({
-    required String orderId,
-    required String reportId,
-  }) async {
-    final snapshot = await _reports(orderId).doc(reportId).get();
-
-    if (!snapshot.exists) {
-      return null;
-    }
-
-    return InspectionReport.fromMap(snapshot.id, snapshot.data()!);
-  }
-
-  // متابعة تقرير الفحص مباشرة من Firestore
   Stream<InspectionReport?> watchReport({
     required String orderId,
     required String reportId,
-  }) {
-    return _reports(orderId).doc(reportId).snapshots().map((snapshot) {
-      if (!snapshot.exists) {
-        return null;
-      }
+  }) => watchReportData(orderId: orderId, reportId: reportId).map(
+    (data) => data == null ? null : InspectionReport.fromMap(reportId, data),
+  );
 
-      return InspectionReport.fromMap(snapshot.id, snapshot.data()!);
-    });
-  }
+  Stream<Map<String, dynamic>?> watchReportData({
+    required String orderId,
+    required String reportId,
+  }) => _reports(
+    orderId,
+  ).doc(reportId).snapshots().asyncMap(InspectionReportStorage.readSnapshot);
+}
+
+class InspectionActionException implements Exception {
+  const InspectionActionException(this.messageKey);
+
+  final String messageKey;
 }
 
 class InspectionDecisionException implements Exception {

@@ -1,5 +1,7 @@
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../theme/garage_theme.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/auth_service.dart';
@@ -55,12 +57,14 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
           _profileImage = File(pickedFile.path);
         });
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('حدث خطأ أثناء اختيار الصورة: ${e.toString()}'),
-            backgroundColor: Colors.red,
+            content: Text(
+              'ui_could_not_select_the_image_try_again'.tr(context: context),
+            ),
+            backgroundColor: context.garageColors.errorSurface,
           ),
         );
       }
@@ -85,11 +89,13 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'تم إنشاء الحساب! يرجى تفعيل حسابك من الرابط المرسل لإيميلك قبل تسجيل الدخول.',
+              'ui_account_created_verify_your_email_before_sig'.tr(
+                context: context,
+              ),
             ),
-            backgroundColor: Colors.green,
+            backgroundColor: context.garageColors.successSurface,
             duration: Duration(seconds: 5),
           ),
         );
@@ -103,15 +109,20 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
       if (mounted) {
         String errorMsg = _authService.getErrorMessage(e.code);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(errorMsg), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(errorMsg),
+            backgroundColor: context.garageColors.errorSurface,
+          ),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('خطأ: ${e.toString()}'),
-            backgroundColor: Colors.red,
+            content: Text(
+              'ui_could_not_create_your_account_try_again'.tr(context: context),
+            ),
+            backgroundColor: context.garageColors.errorSurface,
             duration: const Duration(seconds: 6),
           ),
         );
@@ -124,14 +135,14 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF243141),
+      backgroundColor: context.garageColors.background,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(
+          icon: Icon(
             Icons.arrow_back_ios_new_rounded,
-            color: Colors.white,
+            color: context.garageColors.textPrimary,
           ),
           onPressed: () => Navigator.pop(context),
         ),
@@ -154,15 +165,15 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
                           children: [
                             CircleAvatar(
                               radius: 55,
-                              backgroundColor: const Color(0xFF2D3E53),
+                              backgroundColor: context.garageColors.surface,
                               backgroundImage: _profileImage != null
                                   ? FileImage(_profileImage!)
                                   : null,
                               child: _profileImage == null
-                                  ? const Icon(
+                                  ? Icon(
                                       Icons.person_rounded,
                                       size: 55,
-                                      color: Colors.white24,
+                                      color: context.garageColors.outline,
                                     )
                                   : null,
                             ),
@@ -171,14 +182,14 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
                               right: 4,
                               child: Container(
                                 padding: const EdgeInsets.all(6),
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFFF39C12),
+                                decoration: BoxDecoration(
+                                  color: context.garageColors.accent,
                                   shape: BoxShape.circle,
                                 ),
                                 child: const Icon(
                                   Icons.camera_alt_rounded,
                                   size: 16,
-                                  color: Colors.white,
+                                  color: GarageColors.onAccent,
                                 ),
                               ),
                             ),
@@ -186,20 +197,25 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
                         ),
                       ),
                       const SizedBox(height: 24),
-                      const Text(
-                        'إنشاء حساب جديد',
+                      Text(
+                        'ui_create_an_account'.tr(context: context),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 28,
                           fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          color: context.garageColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'انضم إلى GarageGo واستمتع بخدمات صيانة احترافية وموثوقة.',
+                      Text(
+                        'ui_join_garagego_to_find_reliable_vehicle_maint'.tr(
+                          context: context,
+                        ),
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 15, color: Colors.white70),
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: context.garageColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -208,20 +224,20 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
 
                 _buildTextField(
                   controller: _nameController,
-                  hintText: 'الاسم الكامل',
+                  hintText: 'ui_full_name'.tr(context: context),
                   icon: Icons.person_outline,
                 ),
                 const SizedBox(height: 16),
                 _buildTextField(
                   controller: _emailController,
-                  hintText: 'البريد الإلكتروني',
+                  hintText: 'email_hint'.tr(),
                   icon: Icons.email_outlined,
                   keyboardType: TextInputType.emailAddress,
                 ),
                 const SizedBox(height: 16),
                 _buildTextField(
                   controller: _phoneController,
-                  hintText: 'رقم الهاتف',
+                  hintText: 'ui_phone_number'.tr(context: context),
                   icon: Icons.phone_android_outlined,
                   keyboardType: TextInputType.phone,
                 ),
@@ -230,16 +246,20 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
                 // 👈 حقل كلمة المرور
                 _buildTextField(
                   controller: _passwordController,
-                  hintText: 'كلمة المرور',
+                  hintText: 'ui_password'.tr(context: context),
                   icon: Icons.lock_outline,
                   isPassword: true,
                   obscureState: _obscurePassword,
                   onToggleObscure: () =>
                       setState(() => _obscurePassword = !_obscurePassword),
                   validator: (val) {
-                    if (val == null || val.isEmpty) return 'هذا الحقل مطلوب';
+                    if (val == null || val.isEmpty) {
+                      return 'ui_required'.tr(context: context);
+                    }
                     if (val.length < 8) {
-                      return 'كلمة المرور يجب أن لا تقل عن 8 أحرف';
+                      return 'ui_use_at_least_8_characters_2'.tr(
+                        context: context,
+                      );
                     }
                     return null;
                   },
@@ -249,7 +269,7 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
                 // 👈 حقل تأكيد كلمة المرور
                 _buildTextField(
                   controller: _confirmPasswordController,
-                  hintText: 'تأكيد كلمة المرور',
+                  hintText: 'ui_confirm_password'.tr(context: context),
                   icon: Icons.lock_reset_outlined,
                   isPassword: true,
                   obscureState: _obscureConfirmPassword,
@@ -257,9 +277,11 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
                     () => _obscureConfirmPassword = !_obscureConfirmPassword,
                   ),
                   validator: (val) {
-                    if (val == null || val.isEmpty) return 'هذا الحقل مطلوب';
+                    if (val == null || val.isEmpty) {
+                      return 'ui_required'.tr(context: context);
+                    }
                     if (val != _passwordController.text) {
-                      return 'كلمتا المرور غير متطابقتين';
+                      return 'ui_passwords_do_not_match'.tr(context: context);
                     }
                     return null;
                   },
@@ -272,19 +294,21 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
                   child: ElevatedButton(
                     onPressed: _isLoading ? null : _handleRegister,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFF39C12),
+                      backgroundColor: context.garageColors.accentFill,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
                     ),
                     child: _isLoading
-                        ? const CircularProgressIndicator(color: Colors.white)
-                        : const Text(
-                            'إنشاء الحساب',
+                        ? CircularProgressIndicator(
+                            color: context.garageColors.accent,
+                          )
+                        : Text(
+                            'ui_create_account'.tr(context: context),
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: Colors.white,
+                              color: GarageColors.onAccent,
                             ),
                           ),
                   ),
@@ -313,34 +337,39 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
       controller: controller,
       obscureText: isPassword && obscureState,
       keyboardType: keyboardType,
-      style: const TextStyle(color: Colors.white),
+      style: TextStyle(color: context.garageColors.textPrimary),
       validator:
           validator ??
-          (val) => val == null || val.isEmpty ? 'هذا الحقل مطلوب' : null,
+          (val) => val == null || val.isEmpty
+              ? 'ui_required'.tr(context: context)
+              : null,
       decoration: InputDecoration(
         hintText: hintText,
-        hintStyle: const TextStyle(color: Colors.white38),
-        prefixIcon: Icon(icon, color: Colors.white54),
+        hintStyle: TextStyle(color: context.garageColors.textDisabled),
+        prefixIcon: Icon(icon, color: context.garageColors.textSecondary),
         suffixIcon: isPassword
             ? IconButton(
                 icon: Icon(
                   obscureState ? Icons.visibility : Icons.visibility_off,
-                  color: Colors.white54,
+                  color: context.garageColors.textSecondary,
                 ),
                 onPressed: onToggleObscure,
               )
             : null,
         filled: true,
-        fillColor: const Color(0xFF2D3E53),
+        fillColor: context.garageColors.surfaceRaised,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFF39C12), width: 1.5),
+          borderSide: BorderSide(
+            color: context.garageColors.accent,
+            width: 1.5,
+          ),
         ),
-        errorStyle: const TextStyle(color: Colors.redAccent),
+        errorStyle: TextStyle(color: context.garageColors.error),
       ),
     );
   }

@@ -1,15 +1,26 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
-import 'package:provider/provider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../models/firestore_values.dart';
+import '../models/workshop_directory.dart';
 import '../providers/auth_provider.dart';
+import '../services/workshop_directory_service.dart';
+import '../theme/garage_theme.dart';
+import '../widgets/garage_theme_toggle.dart';
+import '../widgets/notification_inbox.dart';
+import '../widgets/workshop_rating_label.dart';
+import '../widgets/workshop_specialization_picker.dart';
 import 'add_order_screen.dart';
-import 'role_selection_screen.dart'; // تأكد من مسار صفحة الترحيب
-import 'profile_screen.dart'; // تأكد من مسار صفحة الملف الشخصي
+import 'customer_analytics_screen.dart';
 import 'my_vehicles_screen.dart';
+import 'order_details_screen.dart';
+import 'profile_screen.dart';
+import 'role_selection_screen.dart';
 import 'settings_screen.dart';
-import 'support_screen.dart'; // تأكد من مسار صفحة الدعم الفني
-import 'order_details_screen.dart'; // ضيف هاد فوق مع الباقي
+import 'support_screen.dart';
 
 class CustomerMainScreen extends StatefulWidget {
   const CustomerMainScreen({super.key});
@@ -20,16 +31,17 @@ class CustomerMainScreen extends StatefulWidget {
 
 class _CustomerMainScreenState extends State<CustomerMainScreen> {
   final User? currentUser = FirebaseAuth.instance.currentUser;
+  late final _workshopsStream = WorkshopDirectoryService().watchApproved();
   int _currentIndex = 0; // للتحكم بـ Bottom Navigation Bar
 
   // متغيرات اختيار الموقع
-  String _selectedLocation = 'إربد, الأردن';
-  final List<String> _availableLocations = [
-    'إربد, الأردن',
-    'عمان, الأردن',
-    'الزرقاء, الأردن',
-    'المفرق, الأردن',
-    'جرش, الأردن',
+  String _selectedLocation = 'ui_irbid_jordan';
+  static const _availableLocations = [
+    'ui_irbid_jordan',
+    'ui_amman_jordan',
+    'ui_zarqa_jordan',
+    'ui_mafraq_jordan',
+    'ui_jerash_jordan',
   ];
 
   // دالة تسجيل الخروج
@@ -51,7 +63,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
   void _showLocationPicker() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF2D3E53),
+      backgroundColor: context.garageColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -61,10 +73,10 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'اختر موقعك الحالي',
+              Text(
+                'ui_choose_your_current_location'.tr(context: context),
                 style: TextStyle(
-                  color: Colors.white,
+                  color: context.garageColors.textPrimary,
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
@@ -72,16 +84,22 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
               const SizedBox(height: 16),
               ..._availableLocations.map(
                 (location) => ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.location_on,
-                    color: Color(0xFFF39C12),
+                    color: context.garageColors.accent,
                   ),
                   title: Text(
-                    location,
-                    style: const TextStyle(color: Colors.white, fontSize: 16),
+                    context.tr(location),
+                    style: TextStyle(
+                      color: context.garageColors.textPrimary,
+                      fontSize: 16,
+                    ),
                   ),
                   trailing: _selectedLocation == location
-                      ? const Icon(Icons.check_circle, color: Color(0xFFF39C12))
+                      ? Icon(
+                          Icons.check_circle,
+                          color: context.garageColors.accent,
+                        )
                       : null,
                   onTap: () {
                     setState(() {
@@ -98,61 +116,65 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
     );
   }
 
-  // دوال مساعدة لحالة الطلبات
-  // ─── دوال مساعدة لترجمة حالة الطلب وتحديد اللون ────────────────
   Color _getStatusColor(String status) {
     switch (status) {
       case 'pending':
-        return Colors.orange;
+        return context.garageColors.warning;
       case 'accepted':
-        return Colors.green; // 🚀 أضفنا حالة القبول باللون الأخضر
+        return context
+            .garageColors
+            .success; // 🚀 أضفنا حالة القبول باللون الأخضر
       case 'refused':
-        return Colors.redAccent; // 🚀 أضفنا حالة الرفض باللون الأحمر
+        return context.garageColors.error; // 🚀 أضفنا حالة الرفض باللون الأحمر
       case 'driver_assigned':
-        return Colors.blue;
+        return context.garageColors.info;
       case 'picked_up':
-        return Colors.purple;
+        return context.garageColors.info;
       case 'inspecting':
-        return Colors.indigo;
+        return context.garageColors.info;
       case 'pending_approval':
-        return Colors.amber;
+        return context.garageColors.warning;
       case 'fixing':
-        return Colors.teal;
+        return context.garageColors.success;
       case 'ready':
-        return Colors.green;
+        return context.garageColors.success;
       case 'completed':
-        return Colors.grey;
+        return context.garageColors.textSecondary;
       case 'cancelled':
-        return Colors.redAccent;
+        return context.garageColors.error;
       default:
-        return Colors.orange;
+        return context.garageColors.warning;
     }
   }
 
   String _getStatusText(String status) {
     switch (status) {
       case 'pending':
-        return 'بانتظار القبول';
+        return 'tracking_badge_pending'.tr(context: context);
       case 'accepted':
-        return 'مقبول'; // 🚀 ترجمة accepted
+        return 'tracking_badge_accepted'.tr(
+          context: context,
+        ); // 🚀 ترجمة accepted
       case 'refused':
-        return 'مرفوض'; // 🚀 ترجمة refused
+        return 'tracking_badge_refused'.tr(
+          context: context,
+        ); // 🚀 ترجمة refused
       case 'driver_assigned':
-        return 'تم تعيين سائق';
+        return 'tracking_badge_driver_assigned'.tr(context: context);
       case 'picked_up':
-        return 'تم الاستلام';
+        return 'tracking_badge_picked_up'.tr(context: context);
       case 'inspecting':
-        return 'قيد الفحص';
+        return 'tracking_badge_inspecting'.tr(context: context);
       case 'pending_approval':
-        return 'بانتظار موافقتك';
+        return 'tracking_badge_pending_approval'.tr(context: context);
       case 'fixing':
-        return 'قيد الإصلاح';
+        return 'tracking_badge_fixing'.tr(context: context);
       case 'ready':
-        return 'جاهز للتسليم (طلب قديم)';
+        return 'ui_ready_for_handover'.tr(context: context);
       case 'completed':
-        return 'مكتمل';
+        return 'tracking_badge_completed'.tr(context: context);
       case 'cancelled':
-        return 'ملغي';
+        return 'tracking_badge_cancelled'.tr(context: context);
       default:
         return status; // في حال ظهرت حالة جديدة غير مسجلة
     }
@@ -161,46 +183,58 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF243141),
+      backgroundColor: context.garageColors.background,
 
       //=========================================
-      // 1. شريط التنقل العلوي (AppBar)
       //=========================================
       appBar: AppBar(
-        backgroundColor: const Color(0xFF2D3E53),
+        backgroundColor: context.garageColors.surface,
         elevation: 0,
         centerTitle: true,
+        actions: [
+          const GarageThemeToggle(),
+          NotificationsButton(
+            onOpen: (orderId) => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => OrderDetailsScreen(orderId: orderId),
+              ),
+            ),
+          ),
+        ],
         title: GestureDetector(
           onTap: _showLocationPicker,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'الموقع الحالي',
-                style: TextStyle(fontSize: 12, color: Colors.white54),
+              Text(
+                'ui_current_location'.tr(context: context),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: context.garageColors.textSecondary,
+                ),
               ),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.location_on,
-                    color: Color(0xFFF39C12),
+                    color: context.garageColors.accent,
                     size: 16,
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    _selectedLocation,
-                    style: const TextStyle(
+                    context.tr(_selectedLocation),
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      color: context.garageColors.textPrimary,
                     ),
                   ),
                   const SizedBox(width: 4),
-                  const Icon(
+                  Icon(
                     Icons.keyboard_arrow_down,
-                    color: Colors.white54,
+                    color: context.garageColors.textSecondary,
                     size: 18,
                   ),
                 ],
@@ -210,63 +244,65 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
         ),
         leading: Builder(
           builder: (context) => IconButton(
-            icon: const Icon(Icons.menu_rounded, color: Colors.white),
+            icon: Icon(
+              Icons.menu_rounded,
+              color: context.garageColors.textPrimary,
+            ),
             onPressed: () => Scaffold.of(context).openDrawer(),
           ),
         ),
       ),
 
       //=========================================
-      // 2. القائمة الجانبية (App Drawer)
       //=========================================
       drawer: Drawer(
-        backgroundColor: const Color(0xFF2D3E53),
+        backgroundColor: context.garageColors.surface,
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
             DrawerHeader(
-              decoration: const BoxDecoration(color: Color(0xFF243141)),
+              decoration: BoxDecoration(color: context.garageColors.background),
               child: currentUser == null
-                  ? const Column(
+                  ? Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
                         CircleAvatar(
                           radius: 35,
-                          backgroundColor: Color(0xFFF39C12),
+                          backgroundColor: context.garageColors.accentFill,
                           child: Icon(
                             Icons.person,
                             size: 40,
-                            color: Colors.white,
+                            color: GarageColors.onAccent,
                           ),
                         ),
                         SizedBox(height: 12),
                         Text(
-                          'أهلاً بك، عميلنا العزيز',
+                          'ui_welcome'.tr(context: context),
                           style: TextStyle(
-                            color: Colors.white,
+                            color: context.garageColors.textPrimary,
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                       ],
                     )
-                  : FutureBuilder<DocumentSnapshot>(
+                  : FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                       future: FirebaseFirestore.instance
                           .collection('users')
                           .doc(currentUser!.uid)
                           .get(),
                       builder: (context, snapshot) {
-                        String displayName = 'عميلنا العزيز';
+                        String displayName = 'ui_customer'.tr(context: context);
                         String profileImgUrl = '';
 
                         if (snapshot.hasData && snapshot.data!.data() != null) {
-                          final data =
-                              snapshot.data!.data() as Map<String, dynamic>;
-                          displayName = data['name'] ?? 'عميلنا العزيز';
+                          final data = snapshot.data!.data()!;
+                          displayName =
+                              firestoreString(data['name']) ??
+                              'ui_customer'.tr(context: context);
                           profileImgUrl =
-                              data['profileImageUrl'] ??
-                              ''; // قراءة الرابط من الداتابيز
+                              firestoreImageUrl(data['profileImageUrl']) ?? '';
                         }
 
                         return Column(
@@ -275,7 +311,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                           children: [
                             CircleAvatar(
                               radius: 35,
-                              backgroundColor: const Color(0xFFF39C12),
+                              backgroundColor: context.garageColors.accentFill,
                               // فحص إذا كان الرابط غير فارغ يعرض الصورة من الإنترنت
                               backgroundImage: profileImgUrl.isNotEmpty
                                   ? NetworkImage(profileImgUrl)
@@ -284,15 +320,18 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                                   ? const Icon(
                                       Icons.person,
                                       size: 40,
-                                      color: Colors.white,
+                                      color: GarageColors.onAccent,
                                     )
                                   : null,
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              'أهلاً بك، $displayName',
-                              style: const TextStyle(
-                                color: Colors.white,
+                              context.tr(
+                                'ui_welcome_customer',
+                                args: [displayName],
+                              ),
+                              style: TextStyle(
+                                color: context.garageColors.textPrimary,
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -304,7 +343,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
             ),
             _buildDrawerItem(
               icon: Icons.person_outline,
-              title: 'ملفي الشخصي',
+              title: 'ui_my_profile'.tr(context: context),
               onTap: () {
                 Navigator.pop(context);
                 setState(() => _currentIndex = 2);
@@ -312,7 +351,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
             ),
             _buildDrawerItem(
               icon: Icons.directions_car_filled_outlined,
-              title: 'مركباتي',
+              title: 'ui_my_vehicles'.tr(context: context),
               onTap: () {
                 Navigator.pop(context);
                 setState(() => _currentIndex = 3);
@@ -320,16 +359,29 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
             ),
             _buildDrawerItem(
               icon: Icons.history_rounded,
-              title: 'طلباتي',
+              title: 'ui_my_orders'.tr(context: context),
               onTap: () {
                 Navigator.pop(context);
                 setState(() => _currentIndex = 1);
               },
             ),
-            const Divider(color: Colors.white10, thickness: 1),
+            Divider(color: context.garageColors.border, thickness: 1),
+            _buildDrawerItem(
+              icon: Icons.analytics_outlined,
+              title: context.tr('customer_analytics_title'),
+              onTap: () {
+                final navigator = Navigator.of(context);
+                navigator.pop();
+                navigator.push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const CustomerAnalyticsScreen(),
+                  ),
+                );
+              },
+            ),
             _buildDrawerItem(
               icon: Icons.settings_outlined,
-              title: 'الإعدادات',
+              title: 'ui_settings'.tr(context: context),
               onTap: () {
                 Navigator.push(
                   context,
@@ -341,7 +393,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
             ),
             _buildDrawerItem(
               icon: Icons.support_agent_rounded,
-              title: 'الدعم الفني',
+              title: 'ui_support'.tr(context: context),
               onTap: () {
                 Navigator.push(
                   context,
@@ -351,11 +403,11 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                 );
               },
             ),
-            const Divider(color: Colors.white10, thickness: 1),
+            Divider(color: context.garageColors.border, thickness: 1),
             _buildDrawerItem(
               icon: Icons.logout_rounded,
-              title: 'تسجيل الخروج',
-              color: Colors.redAccent,
+              title: 'driver_sign_out'.tr(),
+              color: context.garageColors.error,
               onTap: _logout,
             ),
           ],
@@ -363,7 +415,6 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
       ),
 
       //=========================================
-      // 3. محتوى الصفحة حسب التاب المختار
       //=========================================
       body: SafeArea(
         child: IndexedStack(
@@ -378,7 +429,6 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
       ),
 
       //=========================================
-      // 4. شريط التنقل السفلي (Bottom Navigation Bar)
       //=========================================
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
@@ -391,9 +441,9 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
           ],
         ),
         child: BottomNavigationBar(
-          backgroundColor: const Color(0xFF2D3E53),
-          selectedItemColor: const Color(0xFFF39C12),
-          unselectedItemColor: Colors.white54,
+          backgroundColor: context.garageColors.surface,
+          selectedItemColor: context.garageColors.accent,
+          unselectedItemColor: context.garageColors.textSecondary,
           currentIndex: _currentIndex,
           type: BottomNavigationBarType.fixed,
           onTap: (index) {
@@ -401,22 +451,26 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
               _currentIndex = index;
             });
           },
-          items: const [
+          items: [
             BottomNavigationBarItem(
               icon: Icon(Icons.home_rounded),
-              label: 'الرئيسية',
+
+              label: 'ui_home'.tr(context: context),
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.receipt_long_rounded),
-              label: 'طلباتي',
+
+              label: 'ui_my_orders'.tr(context: context),
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.person_rounded),
-              label: 'حسابي',
+
+              label: 'ui_profile_2'.tr(context: context),
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.directions_car_rounded),
-              label: 'مركباتي',
+
+              label: 'ui_my_vehicles'.tr(context: context),
             ),
           ],
         ),
@@ -424,7 +478,6 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
     );
   }
 
-  // 1. واجهة الرئيسية (Home)
   Widget _buildHomeContent() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20.0),
@@ -435,9 +488,10 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
             children: [
               Expanded(
                 child: _buildMainActionCard(
-                  title: 'طلب جديد',
-                  subtitle: 'إنشاء طلب صيانة',
+                  title: 'ui_new_order'.tr(context: context),
+                  subtitle: 'ui_request_maintenance'.tr(context: context),
                   icon: Icons.add_circle_outline_rounded,
+
                   onTap: () {
                     Navigator.push(
                       context,
@@ -451,8 +505,8 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
               const SizedBox(width: 16),
               Expanded(
                 child: _buildMainActionCard(
-                  title: 'طلباتي',
-                  subtitle: 'متابعة طلباتك',
+                  title: 'ui_my_orders'.tr(context: context),
+                  subtitle: 'ui_track_your_orders'.tr(context: context),
                   icon: Icons.receipt_long_rounded,
                   onTap: () {
                     setState(() => _currentIndex = 1);
@@ -463,16 +517,14 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
           ),
 
           const SizedBox(height: 32),
-
-          // 🚀 القسم التفاعلي للمركبات اللي ضفناه 🚀
           _buildMyVehiclesSection(),
 
           const SizedBox(height: 32),
 
-          const Text(
-            'الخدمات السريعة',
+          Text(
+            'ui_quick_services'.tr(context: context),
             style: TextStyle(
-              color: Colors.white,
+              color: context.garageColors.textPrimary,
               fontSize: 18,
               fontWeight: FontWeight.bold,
             ),
@@ -482,79 +534,50 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               _buildServiceIcon(
-                title: 'ميكانيك',
+                title: 'ui_mechanical'.tr(context: context),
                 icon: Icons.build_circle_outlined,
               ),
               _buildServiceIcon(
-                title: 'كهرباء',
+                title: 'ui_electrical'.tr(context: context),
                 icon: Icons.electrical_services_rounded,
               ),
               _buildServiceIcon(
-                title: 'ونش إنقاذ',
+                title: 'ui_towing'.tr(context: context),
                 icon: Icons.car_crash_outlined,
               ),
               _buildServiceIcon(
-                title: 'إطارات',
+                title: 'ui_tires'.tr(context: context),
                 icon: Icons.tire_repair_outlined,
               ),
             ],
           ),
           const SizedBox(height: 32),
 
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'ورشات قريبة منك',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              TextButton(
-                onPressed: () {},
-                child: const Text(
-                  'عرض الكل',
-                  style: TextStyle(color: Color(0xFFF39C12)),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          _buildNearbyWorkshopCard(
-            name: 'كراج الأمانة للميكانيك',
-            distance: '1.2 كم',
-            rating: '4.8',
+          Text(
+            _workshopLabel('الورشات المعتمدة', 'Approved workshops'),
+            style: TextStyle(
+              color: context.garageColors.textPrimary,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
           ),
           const SizedBox(height: 12),
-          _buildNearbyWorkshopCard(
-            name: 'المركز الفني لفحص السيارات',
-            distance: '3.5 كم',
-            rating: '4.5',
-          ),
-          const SizedBox(height: 12),
-          _buildNearbyWorkshopCard(
-            name: 'ورشة ميزان دحدولي',
-            distance: '5.0 كم',
-            rating: '5.0',
-          ),
+          _buildRegisteredWorkshops(),
         ],
       ),
     );
   }
 
-  // 🚀 دالة بناء قسم مركباتي التفاعلي 🚀
   Widget _buildMyVehiclesSection() {
     if (currentUser == null) return const SizedBox();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'مركباتي',
+        Text(
+          'ui_my_vehicles'.tr(context: context),
           style: TextStyle(
-            color: Colors.white,
+            color: context.garageColors.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.bold,
           ),
@@ -562,7 +585,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
         const SizedBox(height: 16),
         SizedBox(
           height: 90, // ارتفاع كرت السيارة
-          child: StreamBuilder<QuerySnapshot>(
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: FirebaseFirestore.instance
                 .collection('users')
                 .doc(currentUser!.uid)
@@ -570,8 +593,10 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                 .snapshots(),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(
-                  child: CircularProgressIndicator(color: Color(0xFFF39C12)),
+                return Center(
+                  child: CircularProgressIndicator(
+                    color: context.garageColors.accent,
+                  ),
                 );
               }
 
@@ -585,25 +610,29 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                   child: Container(
                     width: double.infinity,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF2D3E53).withValues(alpha: 0.5),
+                      color: context.garageColors.surface.withValues(
+                        alpha: 0.5,
+                      ),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: const Color(0xFFF39C12).withValues(alpha: 0.5),
+                        color: context.garageColors.accent.withValues(
+                          alpha: 0.5,
+                        ),
                         style: BorderStyle.solid,
                       ),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(
                           Icons.add_circle_outline_rounded,
-                          color: Color(0xFFF39C12),
+                          color: context.garageColors.accent,
                         ),
                         SizedBox(width: 8),
                         Text(
-                          'أضف مركبتك الأولى',
+                          'ui_add_your_first_vehicle'.tr(context: context),
                           style: TextStyle(
-                            color: Color(0xFFF39C12),
+                            color: context.garageColors.accent,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -621,30 +650,27 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                 physics: const BouncingScrollPhysics(),
                 itemCount: vehicles.length,
                 itemBuilder: (context, index) {
-                  final vehicle =
-                      vehicles[index].data() as Map<String, dynamic>;
+                  final vehicle = vehicles[index].data();
                   return Container(
                     width: 200,
                     margin: const EdgeInsets.only(left: 12),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF2D3E53),
+                      color: context.garageColors.surface,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.white10),
+                      border: Border.all(color: context.garageColors.border),
                     ),
                     child: Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: const Color(
-                              0xFFF39C12,
-                            ).withValues(alpha: 0.15),
+                            color: context.garageColors.iconSurface,
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.directions_car_rounded,
-                            color: Color(0xFFF39C12),
+                            color: context.garageColors.accent,
                             size: 24,
                           ),
                         ),
@@ -656,8 +682,8 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                             children: [
                               Text(
                                 '${vehicle['brand']} ${vehicle['model']}',
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: context.garageColors.textPrimary,
                                   fontWeight: FontWeight.bold,
                                   fontSize: 14,
                                 ),
@@ -667,8 +693,8 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                               const SizedBox(height: 4),
                               Text(
                                 '${vehicle['plateNumber']}',
-                                style: const TextStyle(
-                                  color: Colors.white54,
+                                style: TextStyle(
+                                  color: context.garageColors.textSecondary,
                                   fontSize: 12,
                                 ),
                               ),
@@ -687,21 +713,19 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
     );
   }
 
-  // 2. واجهة طلباتي (من الفايربيس)
-  // 2. واجهة طلباتي (قراءة مباشرة من الكولكشن الرئيسي)
   Widget _buildOrdersContent() {
     if (currentUser == null) return const SizedBox();
 
     return Column(
       children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.symmetric(horizontal: 20.0, vertical: 10),
           child: Align(
             alignment: Alignment.centerRight,
             child: Text(
-              'طلباتي السابقة والحالية',
+              'ui_current_and_past_orders'.tr(context: context),
               style: TextStyle(
-                color: Colors.white,
+                color: context.garageColors.textPrimary,
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
               ),
@@ -709,8 +733,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
           ),
         ),
         Expanded(
-          child: StreamBuilder<QuerySnapshot>(
-            // 🚀 التعديلات هنا: كولكشن orders، وفلتر على customerId
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: FirebaseFirestore.instance
                 .collection('orders')
                 .where(
@@ -720,28 +743,39 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                 .snapshots(),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(
-                  child: CircularProgressIndicator(color: Color(0xFFF39C12)),
+                return Center(
+                  child: CircularProgressIndicator(
+                    color: context.garageColors.accent,
+                  ),
                 );
               }
               if (snapshot.hasError) {
                 return Center(
                   child: Text(
-                    'صار خطأ: ${snapshot.error}',
-                    style: const TextStyle(color: Colors.white),
+                    'ui_could_not_load_your_orders_try_again'.tr(
+                      context: context,
+                    ),
+                    style: TextStyle(color: context.garageColors.textPrimary),
                   ),
                 );
               }
               if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                return const Center(
+                return Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.car_repair, size: 80, color: Colors.white24),
+                      Icon(
+                        Icons.car_repair,
+                        size: 80,
+                        color: context.garageColors.outline,
+                      ),
                       SizedBox(height: 16),
                       Text(
-                        'ما في طلبات بعد',
-                        style: TextStyle(fontSize: 18, color: Colors.white54),
+                        'ui_no_orders_yet'.tr(context: context),
+                        style: TextStyle(
+                          fontSize: 18,
+                          color: context.garageColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -751,11 +785,12 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
               // ترتيب الطلبات من الأحدث للأقدم برمجياً
               final orders = snapshot.data!.docs.toList();
               orders.sort((a, b) {
-                final aData = a.data() as Map<String, dynamic>;
-                final bData = b.data() as Map<String, dynamic>;
-                final aTime = aData['createdAt'] as Timestamp?;
-                final bTime = bData['createdAt'] as Timestamp?;
-                if (aTime == null || bTime == null) return 0;
+                final aData = a.data();
+                final bData = b.data();
+                final aTime = aData['createdAt'];
+                final bTime = bData['createdAt'];
+                if (aTime is! Timestamp) return bTime is Timestamp ? 1 : 0;
+                if (bTime is! Timestamp) return -1;
                 return bTime.compareTo(aTime);
               });
 
@@ -766,8 +801,9 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                 ),
                 itemCount: orders.length,
                 itemBuilder: (context, index) {
-                  final data = orders[index].data() as Map<String, dynamic>;
-                  final status = data['status'] ?? 'pending';
+                  final data = orders[index].data();
+                  final status = firestoreString(data['status']) ?? '';
+                  final statusColor = _getStatusColor(status);
 
                   return GestureDetector(
                     onTap: () {
@@ -780,7 +816,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                       );
                     },
                     child: Card(
-                      color: const Color(0xFF2D3E53),
+                      color: context.garageColors.surface,
                       margin: const EdgeInsets.only(bottom: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
@@ -793,41 +829,47 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.directions_car,
-                                      color: Color(0xFFF39C12),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      data['carModel'] ?? 'سيارة',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold,
+                                Expanded(
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.directions_car,
+                                        color: context.garageColors.accent,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          firestoreString(data['carModel']) ??
+                                              'ui_vehicle'.tr(context: context),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: context
+                                                .garageColors
+                                                .textPrimary,
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
+                                const SizedBox(width: 8),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 10,
                                     vertical: 4,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: _getStatusColor(
-                                      status,
-                                    ).withValues(alpha: 0.15),
+                                    color: statusColor.withValues(alpha: 0.15),
                                     borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(
-                                      color: _getStatusColor(status),
-                                    ),
+                                    border: Border.all(color: statusColor),
                                   ),
                                   child: Text(
                                     _getStatusText(status),
                                     style: TextStyle(
-                                      color: _getStatusColor(status),
+                                      color: statusColor,
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -837,25 +879,26 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              data['description'] ??
-                                  '', // 🚀 تم التعديل من issueDescription إلى description
-                              style: const TextStyle(color: Colors.white70),
+                              firestoreString(data['description']) ?? '',
+                              style: TextStyle(
+                                color: context.garageColors.textSecondary,
+                              ),
                             ),
                             if (data['remotePickup'] == true) ...[
                               const SizedBox(height: 8),
-                              const Row(
+                              Row(
                                 children: [
                                   Icon(
                                     Icons.delivery_dining,
                                     size: 16,
-                                    color: Color(0xFFF39C12),
+                                    color: context.garageColors.accent,
                                   ),
                                   SizedBox(width: 4),
                                   Text(
-                                    'استلام من الموقع',
+                                    'tracking_pickup_location'.tr(),
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: Color(0xFFF39C12),
+                                      color: context.garageColors.accent,
                                     ),
                                   ),
                                 ],
@@ -875,93 +918,22 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
     );
   }
 
-  // 3. واجهة حسابي الشخصي
-  Widget _buildProfileContent() {
-    if (currentUser == null) {
-      return const Center(
-        child: Text(
-          'لم يتم تسجيل الدخول',
-          style: TextStyle(color: Colors.white),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.all(20.0),
-      child: FutureBuilder<DocumentSnapshot>(
-        future: FirebaseFirestore.instance
-            .collection('users')
-            .doc(currentUser!.uid)
-            .get(),
-        builder: (context, snapshot) {
-          String displayName = currentUser?.email ?? 'مستخدم';
-          String profileImgUrl = '';
-
-          if (snapshot.hasData && snapshot.data!.data() != null) {
-            final data = snapshot.data!.data() as Map<String, dynamic>;
-            displayName = data['name'] ?? currentUser?.email ?? 'مستخدم';
-            profileImgUrl = data['profileImageUrl'] ?? ''; // قراءة رابط الصورة
-          }
-
-          return Column(
-            children: [
-              CircleAvatar(
-                radius: 40,
-                backgroundColor: const Color(0xFFF39C12),
-                backgroundImage: profileImgUrl.isNotEmpty
-                    ? NetworkImage(profileImgUrl)
-                    : null,
-                child: profileImgUrl.isEmpty
-                    ? const Icon(Icons.person, size: 40, color: Colors.white)
-                    : null,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'حسابي',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(displayName, style: const TextStyle(color: Colors.white54)),
-              const SizedBox(height: 40),
-              ListTile(
-                tileColor: const Color(0xFF2D3E53),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                leading: const Icon(Icons.logout, color: Colors.redAccent),
-                title: const Text(
-                  'تسجيل الخروج',
-                  style: TextStyle(color: Colors.redAccent),
-                ),
-                onTap: _logout,
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  // دوال بناء المكونات الصغيرة
   Widget _buildMainActionCard({
     required String title,
     required String subtitle,
     required IconData icon,
     required VoidCallback onTap,
   }) {
+    final colors = context.garageColors;
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: const Color(0xFF2D3E53),
+          color: context.garageColors.surface,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: const Color(0xFFF39C12).withValues(alpha: 0.4),
+            color: colors.accent.withValues(alpha: 0.4),
             width: 1.5,
           ),
         ),
@@ -971,16 +943,16 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFFF39C12).withValues(alpha: 0.15),
+                color: colors.iconSurface,
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, color: const Color(0xFFF39C12), size: 30),
+              child: Icon(icon, color: colors.accent, size: 30),
             ),
             const SizedBox(height: 16),
             Text(
               title,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: colors.textPrimary,
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
               ),
@@ -988,7 +960,10 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
             const SizedBox(height: 4),
             Text(
               subtitle,
-              style: const TextStyle(color: Colors.white54, fontSize: 12),
+              style: TextStyle(
+                color: context.garageColors.textSecondary,
+                fontSize: 12,
+              ),
             ),
           ],
         ),
@@ -1003,110 +978,182 @@ class _CustomerMainScreenState extends State<CustomerMainScreen> {
     Color? color,
   }) {
     return ListTile(
-      leading: Icon(icon, color: color ?? Colors.white70),
+      leading: Icon(icon, color: color ?? context.garageColors.textSecondary),
       title: Text(
         title,
-        style: TextStyle(color: color ?? Colors.white70, fontSize: 16),
+        style: TextStyle(
+          color: color ?? context.garageColors.textSecondary,
+          fontSize: 16,
+        ),
       ),
       onTap: onTap,
     );
   }
 
   Widget _buildServiceIcon({required String title, required IconData icon}) {
+    final colors = context.garageColors;
     return Column(
       children: [
         Container(
           width: 70,
           height: 70,
           decoration: BoxDecoration(
-            color: const Color(0xFF2D3E53),
+            color: colors.surface,
             borderRadius: BorderRadius.circular(16),
           ),
           child: IconButton(
-            icon: Icon(icon, color: const Color(0xFFF39C12), size: 32),
-            onPressed: () {},
+            icon: Icon(icon, color: colors.accent, size: 32),
+            tooltip: title,
+            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(context.tr('ui_feature_unavailable'))),
+            ),
           ),
         ),
         const SizedBox(height: 8),
         Text(
           title,
-          style: const TextStyle(color: Colors.white70, fontSize: 13),
+          style: TextStyle(color: colors.textSecondary, fontSize: 13),
         ),
       ],
     );
   }
 
-  Widget _buildNearbyWorkshopCard({
-    required String name,
-    required String distance,
-    required String rating,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF2D3E53),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 60,
-            height: 60,
-            decoration: BoxDecoration(
-              color: const Color(0xFF243141),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(
-              Icons.store_mall_directory_rounded,
-              color: Colors.white54,
-              size: 30,
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
+  String _workshopLabel(String ar, String en) =>
+      context.locale.languageCode == 'ar' ? ar : en;
+
+  Widget _buildRegisteredWorkshops() {
+    return StreamBuilder<List<WorkshopDirectoryEntry>>(
+      stream: _workshopsStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          final error = snapshot.error;
+          final denied =
+              error is FirebaseException && error.code == 'permission-denied';
+          return Text(
+            denied
+                ? _workshopLabel(
+                    'لا توجد صلاحية لقراءة قائمة الورشات.',
+                    'Permission to read workshops was denied.',
+                  )
+                : _workshopLabel(
+                    'تعذر تحميل الورشات. تحقق من الاتصال وحاول لاحقاً.',
+                    'Unable to load workshops. Check your connection and try again later.',
                   ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.location_on,
-                      color: Colors.white38,
-                      size: 14,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      distance,
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    const Icon(Icons.star, color: Colors.amber, size: 14),
-                    const SizedBox(width: 4),
-                    Text(
-                      rating,
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+            style: TextStyle(color: context.garageColors.textSecondary),
+          );
+        }
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Padding(
+            padding: EdgeInsets.all(20),
+            child: Center(
+              child: CircularProgressIndicator(
+                color: context.garageColors.accent,
+              ),
             ),
-          ),
-        ],
+          );
+        }
+        final workshops = snapshot.data ?? const <WorkshopDirectoryEntry>[];
+        if (workshops.isEmpty) {
+          return Text(
+            _workshopLabel(
+              'لا توجد ورشات معتمدة حالياً.',
+              'No approved workshops are available.',
+            ),
+            style: TextStyle(color: context.garageColors.textSecondary),
+          );
+        }
+        return Column(
+          children: [
+            for (final workshop in workshops)
+              Padding(
+                key: ValueKey(workshop.id),
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _buildWorkshopCard(workshop),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildWorkshopCard(WorkshopDirectoryEntry workshop) {
+    final uid = workshop.id;
+    final placeholder = Icon(
+      Icons.store_mall_directory_rounded,
+      color: context.garageColors.textSecondary,
+      size: 30,
+    );
+    final imageUrl = workshop.imageUrl;
+    return GestureDetector(
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => AddOrderScreen(initialWorkshopId: uid),
+        ),
+      ),
+      child: Container(
+        key: ValueKey('workshop_$uid'),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: context.garageColors.surface,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                color: context.garageColors.background,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: imageUrl != null
+                    ? Image.network(
+                        imageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => placeholder,
+                        loadingBuilder: (context, child, progress) =>
+                            progress == null
+                            ? child
+                            : Center(
+                                child: SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: context.garageColors.accent,
+                                  ),
+                                ),
+                              ),
+                      )
+                    : placeholder,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    workshop.displayName,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.garageColors.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  WorkshopRatingLabel(workshop: workshop),
+                  WorkshopSpecializationLabels(
+                    specializations: workshop.specializations,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

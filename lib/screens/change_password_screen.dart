@@ -1,4 +1,6 @@
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/material.dart';
+import '../theme/garage_theme.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
@@ -34,31 +36,47 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       await FirebaseAuth.instance.currentUser!.updatePassword(
         _newPasswordController.text,
       );
-      
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم تغيير كلمة المرور بنجاح ✅', style: TextStyle(fontWeight: FontWeight.bold)),
-            backgroundColor: Colors.green,
+          SnackBar(
+            content: Text(
+              'ui_password_changed'.tr(context: context),
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            backgroundColor: context.garageColors.successSurface,
           ),
         );
         Navigator.pop(context); // الرجوع لصفحة البروفايل
       }
     } on FirebaseAuthException catch (e) {
-      String errorMsg = 'حدث خطأ أثناء تغيير كلمة المرور';
+      if (!mounted) return;
+      String errorMsg = 'ui_could_not_change_the_password'.tr(context: context);
       // الفايربيس بيطلب تسجيل دخول حديث أحياناً لتغيير الباسوورد كإجراء أمني
       if (e.code == 'requires-recent-login') {
-        errorMsg = 'لأسباب أمنية، يرجى تسجيل الخروج والدخول مجدداً لتغيير كلمة المرور.';
-      }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(errorMsg), backgroundColor: Colors.redAccent),
+        errorMsg = 'ui_sign_in_again_before_changing_your_password'.tr(
+          context: context,
         );
       }
-    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ: ${e.toString()}'), backgroundColor: Colors.redAccent),
+          SnackBar(
+            content: Text(errorMsg),
+            backgroundColor: context.garageColors.errorSurface,
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'ui_could_not_change_your_password_try_again'.tr(
+                context: context,
+              ),
+            ),
+            backgroundColor: context.garageColors.errorSurface,
+          ),
         );
       }
     } finally {
@@ -69,14 +87,23 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF243141),
+      backgroundColor: context.garageColors.background,
       appBar: AppBar(
-        title: const Text('تغيير كلمة المرور', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        title: Text(
+          'ui_change_password'.tr(context: context),
+          style: TextStyle(
+            color: context.garageColors.textPrimary,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
         backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
+          icon: Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: context.garageColors.textPrimary,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -91,31 +118,49 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF39C12).withValues(alpha: 0.15),
+                    color: context.garageColors.iconSurface,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.lock_reset_rounded, size: 60, color: Color(0xFFF39C12)),
+                  child: Icon(
+                    Icons.lock_reset_rounded,
+                    size: 60,
+                    color: context.garageColors.accent,
+                  ),
                 ),
                 const SizedBox(height: 24),
-                
-                const Text(
-                  'قم بإنشاء كلمة مرور قوية وجديدة لحماية حسابك.',
+
+                Text(
+                  'ui_create_a_strong_new_password_to_protect_your'.tr(
+                    context: context,
+                  ),
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white70, fontSize: 16, height: 1.5),
+                  style: TextStyle(
+                    color: context.garageColors.textSecondary,
+                    fontSize: 16,
+                    height: 1.5,
+                  ),
                 ),
                 const SizedBox(height: 40),
 
                 // حقل كلمة المرور الجديدة
                 _buildPasswordField(
                   controller: _newPasswordController,
-                  label: 'كلمة المرور الجديدة',
+                  label: 'ui_new_password'.tr(context: context),
                   isVisible: _isNewPasswordVisible,
                   onVisibilityChanged: () {
-                    setState(() => _isNewPasswordVisible = !_isNewPasswordVisible);
+                    setState(
+                      () => _isNewPasswordVisible = !_isNewPasswordVisible,
+                    );
                   },
                   validator: (val) {
-                    if (val == null || val.isEmpty) return 'يرجى إدخال كلمة المرور الجديدة';
-                    if (val.length < 8) return 'كلمة المرور يجب أن تتكون من 8 أحرف على الأقل';
+                    if (val == null || val.isEmpty) {
+                      return 'ui_enter_a_new_password'.tr(context: context);
+                    }
+                    if (val.length < 8) {
+                      return 'ui_use_at_least_8_characters'.tr(
+                        context: context,
+                      );
+                    }
                     return null;
                   },
                 ),
@@ -124,14 +169,21 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                 // حقل تأكيد كلمة المرور
                 _buildPasswordField(
                   controller: _confirmPasswordController,
-                  label: 'تأكيد كلمة المرور الجديدة',
+                  label: 'ui_confirm_new_password'.tr(context: context),
                   isVisible: _isConfirmPasswordVisible,
                   onVisibilityChanged: () {
-                    setState(() => _isConfirmPasswordVisible = !_isConfirmPasswordVisible);
+                    setState(
+                      () => _isConfirmPasswordVisible =
+                          !_isConfirmPasswordVisible,
+                    );
                   },
                   validator: (val) {
-                    if (val == null || val.isEmpty) return 'يرجى تأكيد كلمة المرور';
-                    if (val != _newPasswordController.text) return 'كلمتا المرور غير متطابقتين';
+                    if (val == null || val.isEmpty) {
+                      return 'ui_confirm_your_password'.tr(context: context);
+                    }
+                    if (val != _newPasswordController.text) {
+                      return 'ui_passwords_do_not_match'.tr(context: context);
+                    }
                     return null;
                   },
                 ),
@@ -144,22 +196,31 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                   child: ElevatedButton(
                     onPressed: _isLoading ? null : _changePassword,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFF39C12),
+                      backgroundColor: context.garageColors.accentFill,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
                       elevation: 5,
-                      shadowColor: const Color(0xFFF39C12).withValues(alpha: 0.5),
+                      shadowColor: context.garageColors.accent.withValues(
+                        alpha: 0.5,
+                      ),
                     ),
                     child: _isLoading
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 24,
                             height: 24,
-                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                            child: CircularProgressIndicator(
+                              color: context.garageColors.accent,
+                              strokeWidth: 2.5,
+                            ),
                           )
-                        : const Text(
-                            'تحديث كلمة المرور',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                        : Text(
+                            'ui_update_password'.tr(context: context),
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: GarageColors.onAccent,
+                            ),
                           ),
                   ),
                 ),
@@ -182,30 +243,36 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     return TextFormField(
       controller: controller,
       obscureText: !isVisible,
-      style: const TextStyle(color: Colors.white),
+      style: TextStyle(color: context.garageColors.textPrimary),
       validator: validator,
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: const TextStyle(color: Colors.white54),
-        prefixIcon: const Icon(Icons.lock_outline_rounded, color: Colors.white54),
+        labelStyle: TextStyle(color: context.garageColors.textSecondary),
+        prefixIcon: Icon(
+          Icons.lock_outline_rounded,
+          color: context.garageColors.textSecondary,
+        ),
         suffixIcon: IconButton(
           icon: Icon(
             isVisible ? Icons.visibility_rounded : Icons.visibility_off_rounded,
-            color: Colors.white54,
+            color: context.garageColors.textSecondary,
           ),
           onPressed: onVisibilityChanged,
         ),
         filled: true,
-        fillColor: const Color(0xFF2D3E53),
+        fillColor: context.garageColors.surfaceRaised,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFF39C12), width: 1.5),
+          borderSide: BorderSide(
+            color: context.garageColors.accent,
+            width: 1.5,
+          ),
         ),
-        errorStyle: const TextStyle(color: Colors.redAccent),
+        errorStyle: TextStyle(color: context.garageColors.error),
       ),
     );
   }

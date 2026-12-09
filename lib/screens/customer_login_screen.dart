@@ -1,4 +1,6 @@
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/material.dart';
+import '../theme/garage_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/auth_service.dart';
@@ -33,7 +35,9 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
   // دالة ذكية للرجوع: تفحص إذا في شاشة سابقة بترجع، وإذا لأ بتطلع من التطبيق
   void _handleBack() {
     if (Navigator.canPop(context)) {
-      Navigator.pop(context); // ارجع للشاشة السابقة (مثلاً شاشة اختيار نوع الحساب)
+      Navigator.pop(
+        context,
+      ); // ارجع للشاشة السابقة (مثلاً شاشة اختيار نوع الحساب)
     } else {
       SystemNavigator.pop(); // اطلع من التطبيق (في حال كنا جايين من Logout)
     }
@@ -63,15 +67,20 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
       if (mounted) {
         String errorMsg = _authService.getErrorMessage(e.code);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(errorMsg), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(errorMsg),
+            backgroundColor: context.garageColors.errorSurface,
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('حدث خطأ في الاتصال، حاول مجدداً'),
-            backgroundColor: Colors.red,
+          SnackBar(
+            content: Text(
+              'ui_connection_failed_try_again'.tr(context: context),
+            ),
+            backgroundColor: context.garageColors.errorSurface,
           ),
         );
       }
@@ -84,21 +93,22 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
-      onPopInvoked: (didPop) {
+      onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         _handleBack(); // استدعاء دالة الرجوع الذكية عند استخدام زر الهاتف
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF243141),
+        backgroundColor: context.garageColors.background,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
           leading: IconButton(
-            icon: const Icon(
+            icon: Icon(
               Icons.arrow_back_ios_new_rounded,
-              color: Colors.white,
+              color: context.garageColors.textPrimary,
             ),
-            onPressed: _handleBack, // استدعاء دالة الرجوع الذكية عند استخدام سهم الشاشة
+            onPressed:
+                _handleBack, // استدعاء دالة الرجوع الذكية عند استخدام سهم الشاشة
           ),
         ),
         body: SafeArea(
@@ -115,32 +125,34 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
                         Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF39C12).withValues(alpha: 0.15),
+                            color: context.garageColors.iconSurface,
                             borderRadius: BorderRadius.circular(20),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.directions_car_rounded,
                             size: 40,
-                            color: Color(0xFFF39C12),
+                            color: context.garageColors.accent,
                           ),
                         ),
                         const SizedBox(height: 24),
-                        const Text(
-                          'تسجيل الدخول',
+                        Text(
+                          'ui_sign_in'.tr(context: context),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                            color: context.garageColors.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 10),
-                        const Text(
-                          'مرحباً بعودتك! سجل دخولك لمتابعة حالة سيارتك.',
+                        Text(
+                          'ui_welcome_back_sign_in_to_track_your_vehicle'.tr(
+                            context: context,
+                          ),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 15,
-                            color: Colors.white70,
+                            color: context.garageColors.textSecondary,
                             height: 1.5,
                           ),
                         ),
@@ -151,7 +163,7 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
 
                   _buildTextField(
                     controller: _emailController,
-                    hintText: 'البريد الإلكتروني',
+                    hintText: 'email_hint'.tr(),
                     icon: Icons.email_outlined,
                     keyboardType: TextInputType.emailAddress,
                   ),
@@ -159,7 +171,7 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
 
                   _buildTextField(
                     controller: _passwordController,
-                    hintText: 'كلمة المرور',
+                    hintText: 'ui_password'.tr(context: context),
                     icon: Icons.lock_outline,
                     isPassword: true,
                   ),
@@ -176,10 +188,10 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
                           ),
                         );
                       },
-                      child: const Text(
-                        'هل نسيت كلمة المرور؟',
+                      child: Text(
+                        'ui_forgot_your_password'.tr(context: context),
                         style: TextStyle(
-                          color: Color(0xFFF39C12),
+                          color: context.garageColors.accent,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -193,21 +205,25 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
                     child: ElevatedButton(
                       onPressed: _isLoading ? null : _handleLogin,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFF39C12),
+                        backgroundColor: context.garageColors.accentFill,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
                         ),
                         elevation: 5,
-                        shadowColor: const Color(0xFFF39C12).withValues(alpha: 0.5),
+                        shadowColor: context.garageColors.accent.withValues(
+                          alpha: 0.5,
+                        ),
                       ),
                       child: _isLoading
-                          ? const CircularProgressIndicator(color: Colors.white)
-                          : const Text(
-                              'دخول',
+                          ? CircularProgressIndicator(
+                              color: context.garageColors.accent,
+                            )
+                          : Text(
+                              'ui_sign_in_2'.tr(context: context),
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold,
-                                color: Colors.white,
+                                color: GarageColors.onAccent,
                               ),
                             ),
                     ),
@@ -217,23 +233,27 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Text(
-                        'ليس لديك حساب؟',
-                        style: TextStyle(color: Colors.white70, fontSize: 15),
+                      Text(
+                        'ui_need_an_account'.tr(context: context),
+                        style: TextStyle(
+                          color: context.garageColors.textSecondary,
+                          fontSize: 15,
+                        ),
                       ),
                       TextButton(
                         onPressed: () {
                           Navigator.pushReplacement(
                             context,
                             MaterialPageRoute(
-                              builder: (context) => const CustomerRegisterScreen(),
+                              builder: (context) =>
+                                  const CustomerRegisterScreen(),
                             ),
                           );
                         },
-                        child: const Text(
-                          'إنشاء حساب جديد',
+                        child: Text(
+                          'ui_create_an_account'.tr(context: context),
                           style: TextStyle(
-                            color: Color(0xFFF39C12),
+                            color: context.garageColors.accent,
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
                           ),
@@ -261,34 +281,38 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
       controller: controller,
       obscureText: isPassword && !_isPasswordVisible,
       keyboardType: keyboardType,
-      style: const TextStyle(color: Colors.white),
-      validator: (val) =>
-          (val == null || val.isEmpty) ? 'هذا الحقل مطلوب' : null,
+      style: TextStyle(color: context.garageColors.textPrimary),
+      validator: (val) => (val == null || val.isEmpty)
+          ? 'ui_required'.tr(context: context)
+          : null,
       decoration: InputDecoration(
         hintText: hintText,
-        hintStyle: const TextStyle(color: Colors.white38),
-        prefixIcon: Icon(icon, color: Colors.white54),
+        hintStyle: TextStyle(color: context.garageColors.textDisabled),
+        prefixIcon: Icon(icon, color: context.garageColors.textSecondary),
         suffixIcon: isPassword
             ? IconButton(
                 icon: Icon(
                   _isPasswordVisible ? Icons.visibility : Icons.visibility_off,
-                  color: Colors.white54,
+                  color: context.garageColors.textSecondary,
                 ),
                 onPressed: () =>
                     setState(() => _isPasswordVisible = !_isPasswordVisible),
               )
             : null,
         filled: true,
-        fillColor: const Color(0xFF2D3E53),
+        fillColor: context.garageColors.surfaceRaised,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFF39C12), width: 1.5),
+          borderSide: BorderSide(
+            color: context.garageColors.accent,
+            width: 1.5,
+          ),
         ),
-        errorStyle: const TextStyle(color: Colors.redAccent),
+        errorStyle: TextStyle(color: context.garageColors.error),
       ),
     );
   }

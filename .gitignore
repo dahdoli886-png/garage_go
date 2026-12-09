@@ -43,3 +43,38 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Local Firebase Emulator logs
+/firestore-debug.log
+/firebase-debug.log
+/functions-debug.log
+
+# Local handoff archives and Flutter crash reports
+/*.zip
+/*.7z
+/*.tar
+/*.tar.gz
+flutter_error*.txt
+
+# Local credentials and environment overrides
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+key.properties
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+application_default_credentials.json
+google-credentials.json
+
+# Generated dependencies and local emulator exports
+node_modules/
+.firebase/
+firebase-export-*/
+emulator-data/

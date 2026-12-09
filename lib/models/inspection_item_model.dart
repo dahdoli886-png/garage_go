@@ -1,3 +1,5 @@
+import 'firestore_values.dart';
+
 enum PartCondition { red, orange, green }
 
 enum PartApprovalStatus { pending, approved, rejected, notRequired }
@@ -47,7 +49,7 @@ class InspectionItem {
 
   // قراءة بيانات القطعة من Firestore
   factory InspectionItem.fromMap(Map<String, dynamic> data) {
-    final conditionName = data['condition'] as String? ?? '';
+    final conditionName = data['condition'];
     if (!PartCondition.values.any((value) => value.name == conditionName) ||
         !PartApprovalStatus.values.any(
           (value) => value.name == data['approvalStatus'],
@@ -57,7 +59,7 @@ class InspectionItem {
       );
     }
 
-    final approvalName = data['approvalStatus'] as String? ?? 'pending';
+    final approvalName = data['approvalStatus'];
 
     final condition = PartCondition.values.firstWhere(
       (value) => value.name == conditionName,
@@ -70,18 +72,28 @@ class InspectionItem {
     );
 
     return InspectionItem(
-      id: data['id'] as String? ?? '',
-      name: data['name'] as String? ?? '',
+      id: firestoreString(data['id']) ?? '',
+      name: firestoreString(data['name']) ?? '',
       condition: condition,
-      imageUrl: data['imageUrl'] as String?,
-      notes: data['notes'] as String? ?? '',
-      partPrice: (data['partPrice'] as num?)?.toDouble() ?? 0.0,
-      laborCost: (data['laborCost'] as num?)?.toDouble() ?? 0.0,
+      imageUrl: firestoreImageUrl(data['imageUrl']),
+      notes: firestoreString(data['notes']) ?? '',
+      partPrice: condition == PartCondition.green
+          ? 0
+          : _readCost(data['partPrice']),
+      laborCost: condition == PartCondition.green
+          ? 0
+          : _readCost(data['laborCost']),
       approvalStatus: approvalStatus,
     );
   }
 
   // إنشاء نسخة معدّلة من القطعة
+  static double _readCost(Object? value) {
+    if (value == null) return 0;
+    if (value is num && value.isFinite && value >= 0) return value.toDouble();
+    throw const FormatException('Invalid inspection charge');
+  }
+
   InspectionItem copyWith({
     String? name,
     PartCondition? condition,

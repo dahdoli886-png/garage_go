@@ -1,0 +1,526 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function verified() { return signed() && request.auth.token.get('email_verified', false) == true; }
+    function uid() { return request.auth.uid; }
+    function user(id) { return /databases/$(db)/documents/users/$(id); }
+    function order(id) { return /databases/$(db)/documents/orders/$(id); }
+    function task(driver, id) { return /databases/$(db)/documents/users/$(driver)/pickupTasks/$(id); }
+    function event(recipient, id) { return /databases/$(db)/documents/users/$(recipient)/pickupNotifications/$(id); }
+    function report(id, rid) { return /databases/$(db)/documents/orders/$(id)/inspectionReports/$(rid); }
+    function review(id) { return /databases/$(db)/documents/serviceReviews/$(id); }
+    function star(shop, id) { return /databases/$(db)/documents/workshopRatings/$(shop)/stars/$(id); }
+    function profile(id) { return get(user(id)).data; }
+    function role(name) { return verified() && profile(uid()).role == name; }
+    function approved(id) {
+      return profile(id).role == 'workshop' && profile(id).get('status', '') == 'approved';
+    }
+    function workshop() { return verified() && approved(uid()); }
+    function customerOf(o) { return role('customer') && o.customerId == uid(); }
+    function workshopOf(o) { return workshop() && o.workshopId == uid(); }
+    function participant(o) { return customerOf(o) || workshopOf(o); }
+    function owns(id) { return signed() && id == uid(); }
+    function changed(a, b, keys) { return b.diff(a).affectedKeys().hasOnly(keys); }
+    function fields(a, keys) { return a.keys().hasOnly(keys) && a.keys().hasAll(keys); }
+    function text(v, max) { return v is string && v.size() <= max; }
+    function filled(v, max) { return text(v, max) && v.matches('(?s).*[^\\s].*'); }
+    function docId(v) { return filled(v, 512) && v.matches('[^/]+'); }
+    function https(v) { return text(v, 2048) && v.matches('https://[^/@\\s]+(/[^\\s]*)?'); }
+    function optionalUrl(v) { return v == null || v == '' || https(v); }
+    function nthUrl(v, n) { return v.size() <= n || https(v[n]); }
+    function images(v, min, max) {
+      return v is list && v.size() >= min && v.size() <= max
+        && nthUrl(v, 0) && nthUrl(v, 1) && nthUrl(v, 2) && nthUrl(v, 3)
+        && nthUrl(v, 4) && nthUrl(v, 5);
+    }
+
+    function specializationIds(v) {
+      return v is list && v.size() == v.toSet().size()
+        && v.hasOnly(['generalMechanics', 'automotiveElectrical', 'computerDiagnostics',
+          'oilAndFilters', 'tires', 'brakes', 'airConditioningAndCooling', 'engineAndTransmission',
+          'hybridAndElectric', 'bodyworkAndPainting']);
+    }
+    function selfProfile(d, id) {
+      return owns(id) && d.uid == id && d.email == request.auth.token.email
+        && filled(d.name, 200) && text(d.phone, 80)
+        && d.preferredLang in ['ar', 'en'] && d.createdAt == request.time
+        && ((d.role == 'customer'
+          && fields(d, ['uid', 'name', 'email', 'phone', 'role', 'profileImageUrl', 'preferredLang', 'createdAt'])
+          && optionalUrl(d.profileImageUrl))
+        || (d.role == 'workshop'
+          && d.keys().hasOnly(['uid', 'name', 'email', 'phone', 'role', 'status', 'licenseImageUrl', 'shopImageUrl',
+            'preferredLang', 'createdAt', 'specializationIds'])
+          && specializationIds(d.get('specializationIds', []))
+          && d.status == 'pending' && https(d.licenseImageUrl) && optionalUrl(d.shopImageUrl)));
+    }
+    function editProfile(a, b) {
+      return changed(a, b, ['name', 'phone', 'profileImageUrl', 'preferredLang'])
+        && filled(b.name, 200) && text(b.get('phone', ''), 80)
+        && optionalUrl(b.get('profileImageUrl', null))
+        && b.get('preferredLang', 'ar') in ['ar', 'en'];
+    }
+    function driverFor(d, shop) { return d.role == 'driver' && d.workshopId == shop; }
+    function assignedDriverTask(id, d) {
+      return owns(id) && role('driver') && d.assignedDriverId == uid()
+        && d.workshopId == profile(uid()).workshopId;
+    }
+    match /users/{id} {
+      allow get: if owns(id) || (workshop() && driverFor(resource.data, uid()));
+      allow list: if workshop() && driverFor(resource.data, uid());
+      allow create: if selfProfile(request.resource.data, id);
+      allow update: if owns(id) && editProfile(resource.data, request.resource.data);
+      allow update: if owns(id) && role('workshop')
+        && changed(resource.data, request.resource.data, ['specializationIds'])
+        && specializationIds(request.resource.data.specializationIds);
+
+      match /vehicles/{vehicle} {
+        allow read, delete: if owns(id) && role('customer');
+        allow create: if owns(id) && role('customer')
+          && fields(request.resource.data, ['brand', 'model', 'year', 'plateNumber', 'createdAt'])
+          && filled(request.resource.data.brand, 150) && filled(request.resource.data.model, 150)
+          && filled(request.resource.data.year, 12) && filled(request.resource.data.plateNumber, 60)
+          && request.resource.data.createdAt == request.time;
+        allow update: if owns(id) && role('customer')
+          && changed(resource.data, request.resource.data, ['brand', 'model', 'year', 'plateNumber'])
+          && filled(request.resource.data.brand, 150) && filled(request.resource.data.model, 150)
+          && filled(request.resource.data.year, 4)
+          && request.resource.data.year.matches('[0-9٠-٩۰-۹]{4}')
+          && filled(request.resource.data.plateNumber, 60);
+      }
+      match /pickupTasks/{key} {
+        allow get: if assignedDriverTask(id, resource.data)
+          || (workshop() && resource.data.workshopId == uid());
+        allow list: if assignedDriverTask(id, resource.data);
+        allow create: if workshop() && assignmentPair(key, id, get(order(key)).data, getAfter(order(key)).data)
+          && assignmentTask(request.resource.data, get(order(key)).data, id);
+        allow update: if taskUpdate(key, id);
+      }
+      match /pickupNotifications/{key} {
+        allow read: if owns(id) && (role('customer') || role('driver') || workshop());
+        allow create: if request.resource.data.keys().hasAny(['vehicle'])
+          ? notification(key, id, request.resource.data)
+          : orderNotification(key, id, request.resource.data);
+        allow update: if owns(id) && (role('customer') || role('driver') || workshop())
+          && changed(resource.data, request.resource.data, ['readAt'])
+          && (request.resource.data.get('readAt', null) == null
+            || request.resource.data.readAt == request.time);
+      }
+    }
+
+    function directoryEnabled() {
+      let config = get(/databases/$(db)/documents/directoryPublisherConfig/active).data;
+      return config.enabled == true && config.contractVersion == 'users-status-v1'
+        && config.reviewsTrustedFrom is timestamp;
+    }
+    // A trusted publisher writes only allowlisted public fields.
+    match /workshopDirectory/{id} {
+      allow read: if resource.data.approved == true && directoryEnabled();
+    }
+    function selectableWorkshop(id) {
+      let directory = get(/databases/$(db)/documents/workshopDirectory/$(id)).data;
+      let control = get(/databases/$(db)/documents/workshopPublication/$(id)).data;
+      return directoryEnabled() && directory.approved == true && directory.workshopId == id
+        && control.approved == true && control.contractVersion == 'users-status-v1'
+        && filled(directory.displayName, 200) && approved(id);
+    }
+
+    function address(a) {
+      return a is map && a.keys().hasOnly(['cityArea', 'street', 'additionalDetails'])
+        && filled(a.cityArea, 200) && filled(a.street, 300)
+        && text(a.get('additionalDetails', ''), 1000);
+    }
+    function ownVehicle(customer, vehicle) {
+      return vehicle == null || (docId(vehicle)
+        && exists(/databases/$(db)/documents/users/$(customer)/vehicles/$(vehicle)));
+    }
+    function orderCreate(d) {
+      return customerOf(d) && d.status == 'pending' && d.createdAt == request.time
+        && docId(d.workshopId) && d.workshopId != 'all' && selectableWorkshop(d.workshopId)
+        && ownVehicle(uid(), d.get('vehicleId', null))
+        && text(d.customerName, 200) && text(d.carBrand, 150) && text(d.carModel, 150)
+        && text(d.faultType, 200) && text(d.description, 5000) && optionalUrl(d.issueImageUrl)
+        && d.keys().hasOnly(['customerId', 'customerName', 'carBrand', 'carModel', 'vehicleId',
+          'faultType', 'description', 'issueImageUrl', 'status', 'remotePickup', 'workshopId',
+          'createdAt', 'pickupAddress', 'vehiclePhotoUrls'])
+        && ((d.remotePickup == true && address(d.pickupAddress) && images(d.vehiclePhotoUrls, 2, 6))
+          || (d.remotePickup == false && !d.keys().hasAny(['pickupAddress', 'vehiclePhotoUrls'])));
+    }
+    function pending(o) {
+      return o.status == 'pending' && o.get('assignedDriverId', null) == null
+        && o.get('pickupStatus', null) in [null, 'pending'];
+    }
+    function customerChange(a, b) {
+      return (pending(a) && b.status == 'cancelled' && changed(a, b, ['status']))
+        || (a.status == 'completed' && a.get('customerReceivedAt', null) == null
+          && b.customerReceivedAt == request.time && changed(a, b, ['customerReceivedAt']));
+    }
+    function workshopPending(a, b) {
+      return pending(a) && ((b.status == 'accepted' && a.get('remotePickup', false) == true
+          && b.pickupStatus == 'awaitingDriver' && changed(a, b, ['status', 'pickupStatus']))
+        || ((b.status == 'refused' || (b.status == 'accepted' && a.get('remotePickup', false) != true))
+          && changed(a, b, ['status'])));
+    }
+    function delivered(o) {
+      return o.get('remotePickup', false) != true || o.get('pickupStatus', '') == 'delivered';
+    }
+    function assignmentPair(key, driver, a, b) {
+      return workshopOf(a) && a.remotePickup == true && a.status == 'accepted'
+        && a.get('pickupStatus', null) in [null, 'awaitingDriver']
+        && a.get('assignedDriverId', null) == null && docId(driver)
+        && b.assignedDriverId == driver && b.pickupStatus == 'assigned'
+        && b.pickupAssignedAt == request.time && driverFor(profile(driver), uid())
+        && filled(b.assignedDriverName, 320)
+        && (b.assignedDriverName == profile(driver).get('name', '')
+          || b.assignedDriverName == profile(driver).get('email', ''))
+        && changed(a, b, ['assignedDriverId', 'assignedDriverName', 'pickupStatus', 'pickupAssignedAt']);
+    }
+    function assignmentTask(t, o, driver) {
+      return fields(t, ['workshopId', 'assignedDriverId', 'pickupStatus', 'assignedAt',
+          'carBrand', 'carModel', 'remotePickup', 'pickupAddress', 'vehiclePhotoUrls'])
+        && t.workshopId == o.workshopId && t.assignedDriverId == driver && t.remotePickup == true
+        && t.pickupStatus == 'assigned' && t.assignedAt == request.time
+        && t.carBrand == o.get('carBrand', '') && t.carModel == o.get('carModel', '')
+        && t.pickupAddress == o.pickupAddress && t.vehiclePhotoUrls == o.vehiclePhotoUrls;
+    }
+    function driverActor(o) {
+      return role('driver') && o.assignedDriverId == uid() && driverFor(profile(uid()), o.workshopId);
+    }
+    function pickupActor(o) {
+      return o.get('pickupStatus', '') == 'awaitingWorkshopApproval' ? workshopOf(o) : driverActor(o);
+    }
+    function eventData(d, recipient, key, type) {
+      return fields(d, ['recipientId', 'orderId', 'type', 'vehicle', 'createdAt'])
+        && d.recipientId == recipient && d.orderId == key && d.type == type
+        && text(d.vehicle, 320) && d.createdAt == request.time;
+    }
+    function requireEvent(recipient, key, suffix, type) {
+      let p = event(recipient, key + '_' + suffix);
+      return !exists(p) && eventData(getAfter(p).data, recipient, key, type);
+    }
+    function evidence(b) {
+      return images(b.discrepancyPhotoUrls, 0, 6) && text(b.pickupVerificationNotes, 5000)
+        && ((b.pickupCondition == 'matching' && b.discrepancyPhotoUrls.size() == 0)
+          || (b.pickupCondition == 'nonMatching' && b.discrepancyPhotoUrls.size() > 0
+            && !b.vehiclePhotoUrls.hasAny(b.discrepancyPhotoUrls)));
+    }
+    function decisionKeys() {
+      return ['pickupStatus', 'pickupDecision', 'pickupDecisionAt', 'pickupDecidedBy'];
+    }
+    function verifyKeys() {
+      return ['pickupStatus', 'pickupCondition', 'discrepancyPhotoUrls', 'pickupVerificationNotes', 'pickupVerifiedAt'];
+    }
+    function pickupTransition(key, a, b) {
+      return a.remotePickup == true && a.status == 'accepted' && pickupActor(a)
+        && ((a.pickupStatus == 'assigned' && b.pickupStatus == 'arrived'
+          && b.pickupArrivedAt == request.time && changed(a, b, ['pickupStatus', 'pickupArrivedAt']))
+        || (a.pickupStatus == 'arrived' && b.pickupStatus == 'awaitingWorkshopApproval'
+          && evidence(b) && b.pickupVerifiedAt == request.time && changed(a, b, verifyKeys())
+          && requireEvent(a.workshopId, key, 'verification', 'verificationSubmitted'))
+        || (a.pickupStatus == 'awaitingWorkshopApproval' && b.pickupStatus in ['approved', 'rejected']
+          && evidence(a) && a.pickupVerifiedAt is timestamp
+          && b.pickupDecision == b.pickupStatus && b.pickupDecisionAt == request.time
+          && b.pickupDecidedBy == uid()
+          && ((b.pickupStatus == 'approved' && changed(a, b, decisionKeys()))
+            || (b.pickupStatus == 'rejected' && b.status == 'cancelled'
+              && changed(a, b, decisionKeys().concat(['status']))))
+          && requireEvent(a.assignedDriverId, key, 'decision',
+            b.pickupStatus == 'approved' ? 'pickupApproved' : 'pickupRejected'))
+        || (a.pickupStatus == 'approved' && a.pickupDecision == 'approved'
+          && a.pickupDecidedBy == a.workshopId && a.pickupDecisionAt is timestamp
+          && a.get('deliveredAt', null) == null && b.pickupStatus == 'delivered'
+          && b.deliveredAt == request.time && changed(a, b, ['pickupStatus', 'deliveredAt'])
+          && requireEvent(a.workshopId, key, 'delivery', 'pickupDelivered')));
+    }
+    function syncTask(a, b, t, next) {
+      return t.remotePickup == true && t.workshopId == a.workshopId
+        && t.assignedDriverId == a.assignedDriverId && t.pickupStatus == a.pickupStatus
+        && t.get('completed', false) == false
+        && next.pickupStatus == b.pickupStatus
+        && ((b.pickupStatus == 'arrived' && next.pickupArrivedAt == b.pickupArrivedAt
+          && changed(t, next, ['pickupStatus', 'pickupArrivedAt']))
+        || (b.pickupStatus == 'awaitingWorkshopApproval' && next.pickupCondition == b.pickupCondition
+          && next.discrepancyPhotoUrls == b.discrepancyPhotoUrls
+          && next.pickupVerificationNotes == b.pickupVerificationNotes
+          && next.pickupVerifiedAt == b.pickupVerifiedAt && changed(t, next, verifyKeys()))
+        || (b.pickupStatus in ['approved', 'rejected'] && next.pickupDecision == b.pickupDecision
+          && next.pickupDecisionAt == b.pickupDecisionAt && next.pickupDecidedBy == b.pickupDecidedBy
+          && t.pickupCondition == a.pickupCondition && t.discrepancyPhotoUrls == a.discrepancyPhotoUrls
+          && t.pickupVerificationNotes == a.pickupVerificationNotes && t.pickupVerifiedAt == a.pickupVerifiedAt
+          && changed(t, next, decisionKeys()))
+        || (b.pickupStatus == 'delivered' && t.pickupDecision == a.pickupDecision
+          && t.pickupDecidedBy == a.pickupDecidedBy && t.pickupDecisionAt == a.pickupDecisionAt
+          && t.get('deliveredAt', null) == null && next.completed == true
+          && next.deliveredAt == b.deliveredAt && changed(t, next, ['pickupStatus', 'deliveredAt', 'completed'])));
+    }
+    function taskUpdate(key, driver) {
+      let a = get(order(key)).data;
+      let b = getAfter(order(key)).data;
+      // The source must change in the same commit and its own rule
+      // validates the legal transition, evidence and required notification.
+      return a.assignedDriverId == driver && a.pickupStatus != b.pickupStatus
+        && pickupActor(a) && syncTask(a, b, resource.data, request.resource.data);
+    }
+    function vehiclePart(v) { return v is string ? v.trim() : ''; }
+    function vehicleLabel(o) {
+      let brand = vehiclePart(o.get('carBrand', ''));
+      let model = vehiclePart(o.get('carModel', ''));
+      return brand == '' ? model : (model == '' ? brand : brand + ' ' + model);
+    }
+    function notification(key, recipient, d) {
+      let a = get(order(d.orderId)).data;
+      let b = getAfter(order(d.orderId)).data;
+      return signed() && pickupActor(a) && a.status == 'accepted'
+        && eventData(d, recipient, d.orderId, d.type) && d.vehicle == vehicleLabel(a)
+        && ((d.type == 'verificationSubmitted' && key == d.orderId + '_verification'
+          && recipient == a.workshopId && a.pickupStatus == 'arrived'
+          && b.pickupStatus == 'awaitingWorkshopApproval' && b.pickupVerifiedAt == request.time)
+        || (d.type == 'pickupDelivered' && key == d.orderId + '_delivery'
+          && recipient == a.workshopId && a.pickupStatus == 'approved'
+          && b.pickupStatus == 'delivered' && b.deliveredAt == request.time)
+        || (d.type in ['pickupApproved', 'pickupRejected'] && key == d.orderId + '_decision'
+          && recipient == a.assignedDriverId && a.pickupStatus == 'awaitingWorkshopApproval'
+          && b.pickupStatus == (d.type == 'pickupApproved' ? 'approved' : 'rejected')
+          && b.pickupDecisionAt == request.time));
+    }
+
+    function assignmentWrite(key, a, b) {
+      let driver = b.assignedDriverId;
+      let p = task(driver, key);
+      return assignmentPair(key, driver, a, b) && !exists(p)
+        && assignmentTask(getAfter(p).data, a, driver);
+    }
+    function orderNotification(key, recipient, d) {
+      let p = order(d.orderId);
+      let b = getAfter(p).data;
+      return verified() && fields(d, ['recipientId', 'orderId', 'type', 'createdAt'])
+        && d.recipientId == recipient && recipient != 'all'
+        && key == d.orderId + '_' + d.type && d.createdAt == request.time
+        && (d.type == 'newRequest'
+          ? !exists(p) && b.status == 'pending' && b.createdAt == request.time
+            && b.customerId == uid() && recipient == b.workshopId
+          : existingOrderNotification(d, recipient, get(p).data, b));
+    }
+    function existingOrderNotification(d, recipient, a, b) {
+      return (uid() == a.workshopId && (
+          (recipient == a.customerId && (
+            (a.status == 'pending' && (
+              (d.type == 'orderAccepted' && b.status == 'accepted')
+              || (d.type == 'orderRefused' && b.status == 'refused')))
+            || (d.type == 'driverAssigned' && driverWasAssigned(a, b))
+            || (a.get('pickupStatus', '') == 'awaitingWorkshopApproval'
+              && b.get('pickupDecisionAt', null) == request.time
+              && ((d.type == 'customerPickupApproved' && b.pickupStatus == 'approved')
+                || (d.type == 'customerPickupRejected' && b.pickupStatus == 'rejected')))
+            || (d.type == 'inspectionReady' && a.get('inspectionReportId', null) in ['', null]
+              && docId(b.get('inspectionReportId', null)) && b.inspectionStatus == 'awaitingApproval')
+            || (d.type == 'maintenanceStarted' && a.status in ['inspecting', 'pending_approval']
+              && b.status == 'fixing')
+            || (d.type == 'vehicleReady' && a.status != 'completed' && b.status == 'completed'
+              && b.completedAt == request.time)))
+          || (d.type == 'taskAssigned' && driverWasAssigned(a, b) && recipient == b.assignedDriverId)))
+        || (uid() == a.customerId && (
+          (recipient == a.workshopId && (
+            (d.type == 'orderCancelled' && a.status == 'pending' && b.status == 'cancelled')
+            || (d.type == 'inspectionDecided' && a.get('inspectionStatus', '') == 'awaitingApproval'
+              && b.inspectionStatus == 'reviewed')
+            || (d.type == 'receiptConfirmed' && receiptWasConfirmed(a, b))
+            || (d.type == 'reviewReceived' && !exists(review(d.orderId))
+              && getAfter(review(d.orderId)).data.createdAt == request.time)))
+          || (d.type == 'ratingReminder' && recipient == uid()
+            && receiptWasConfirmed(a, b) && !exists(review(d.orderId)))));
+    }
+    function driverWasAssigned(a, b) {
+      return a.get('assignedDriverId', null) == null && b.pickupStatus == 'assigned'
+        && b.pickupAssignedAt == request.time;
+    }
+    function receiptWasConfirmed(a, b) {
+      return a.status == 'completed' && a.get('customerReceivedAt', null) == null
+        && b.customerReceivedAt == request.time;
+    }
+    function pickupWrite(key, a, b) {
+      let p = task(a.assignedDriverId, key);
+      return pickupTransition(key, a, b) && syncTask(a, b, get(p).data, getAfter(p).data);
+    }
+    function completion(a, b) {
+      return (b.status == 'completed' && b.completedAt == request.time
+        && changed(a, b, ['status', 'completedAt']))
+        || (b.status == 'fixing' && changed(a, b, ['status']));
+    }
+    function reviewedReport(key, a, b) {
+      let r = get(report(key, a.inspectionReportId)).data;
+      let states = approvalStates(r.get('items', []));
+      let version = r.get('schemaVersion', 1);
+      let approvedRepairs = version == 2 ? r.approvedCount > 0 : states.hasAny(['approved']);
+      return a.inspectionStatus == 'reviewed' && reportOwner(r, key, a) && r.status == 'reviewed'
+        && ((version == 1 && validReportItems(r.items, false) && !states.hasAny(['pending']))
+          // Version 2 headers are created and updated only by the trusted backend.
+          || (version == 2 && r.pendingCount == 0 && r.itemCount is int
+            && r.itemCount > 0 && r.itemCount <= 50 && r.approvedCount is int
+            && r.approvedCount >= 0 && r.approvedCount <= r.itemCount))
+        && completion(a, b)
+        && ((a.status in ['inspecting', 'pending_approval'] && b.status == (approvedRepairs ? 'fixing' : 'completed'))
+          || (a.status == 'fixing' && approvedRepairs && b.status == 'completed'));
+    }
+    function maintenance(key, a, b) {
+      return delivered(a) && ((a.status == 'accepted' && b.status == 'inspecting' && changed(a, b, ['status']))
+        || (a.status == 'ready' && b.status == 'completed' && completion(a, b))
+        || (a.status in ['inspecting', 'pending_approval', 'fixing'] && b.status in ['fixing', 'completed']
+          && docId(a.get('inspectionReportId', null)) && reviewedReport(key, a, b)));
+    }
+    function reportOwner(r, key, o) { return r.orderId == key && r.workshopId == o.workshopId; }
+    function createsReport(key, rid, a, b, r) {
+      return workshopOf(a) && delivered(a) && a.status == 'inspecting'
+        && a.get('inspectionReportId', '') in ['', null] && b.inspectionReportId == rid
+        && b.inspectionStatus == r.status && changed(a, b, ['inspectionReportId', 'inspectionStatus'])
+        && fields(r, ['orderId', 'workshopId', 'items', 'status', 'createdAt'])
+        && reportOwner(r, key, a) && r.createdAt is timestamp
+        && validReportItems(r.items, true)
+        && r.status == (approvalStates(r.items).hasAny(['pending']) ? 'awaitingApproval' : 'reviewed');
+    }
+    function reportLink(key, a, b) {
+      let rid = b.inspectionReportId;
+      let p = report(key, rid);
+      return a.status == 'inspecting' && delivered(a) && a.get('inspectionReportId', '') in ['', null]
+        && docId(rid) && !exists(p) && getAfter(p).data.status == b.inspectionStatus
+        && changed(a, b, ['inspectionReportId', 'inspectionStatus']);
+    }
+    function validDecision(key, rid, a, b, before, after) {
+      return customerOf(a) && delivered(a) && a.status in ['inspecting', 'pending_approval']
+        && a.inspectionReportId == rid && a.inspectionStatus == 'awaitingApproval'
+        && reportOwner(before, key, a) && before.status == 'awaitingApproval'
+        && changed(a, b, ['inspectionStatus']) && b.inspectionStatus == after.status
+        && changed(before, after, ['items', 'status'])
+        && before.get('schemaVersion', 1) == 1
+        && before.items is list && before.items.size() > 0 && before.items.size() <= 4
+        && validItemDecision(before.items, after.items)
+        && after.status == (approvalStates(after.items).hasAny(['pending']) ? 'awaitingApproval' : 'reviewed');
+    }
+    function finishesReview(key, a, b) {
+      let rid = a.inspectionReportId;
+      let p = report(key, rid);
+      return a.status in ['inspecting', 'pending_approval'] && delivered(a)
+        && a.inspectionStatus == 'awaitingApproval' && b.inspectionStatus == 'reviewed'
+        && changed(a, b, ['inspectionStatus'])
+        && get(p).data.status == 'awaitingApproval' && getAfter(p).data.status == 'reviewed';
+    }
+
+    match /orders/{key} {
+      allow read: if participant(resource.data);
+      allow create: if orderCreate(request.resource.data);
+      allow update: if request.resource.data.get('customerId', '') == uid()
+        && customerOf(resource.data) && (customerChange(resource.data, request.resource.data)
+          || (request.resource.data == resource.data && resource.data.get('inspectionStatus', '') == 'awaitingApproval'
+            && resource.data.status in ['inspecting', 'pending_approval'])
+          || (request.resource.data.get('inspectionStatus', '') == 'reviewed'
+            && finishesReview(key, resource.data, request.resource.data)));
+      allow update: if resource.data.workshopId == uid() && workshopOf(resource.data)
+        && (workshopPending(resource.data, request.resource.data)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['assignedDriverId'])
+            && assignmentWrite(key, resource.data, request.resource.data))
+          || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['inspectionReportId'])
+            && reportLink(key, resource.data, request.resource.data))
+          || (request.resource.data.status != resource.data.status
+            && maintenance(key, resource.data, request.resource.data)));
+      allow update: if signed() && resource.data.get('assignedDriverId', null) is string
+        && (resource.data.assignedDriverId == uid() || resource.data.workshopId == uid())
+        && request.resource.data.diff(resource.data).affectedKeys().hasAny(['pickupStatus'])
+        && pickupWrite(key, resource.data, request.resource.data);
+
+      match /inspectionReports/{rid} {
+        allow get: if participant(get(order(key)).data);
+        allow create: if createsReport(key, rid, get(order(key)).data, getAfter(order(key)).data, request.resource.data);
+        allow update: if validDecision(key, rid, get(order(key)).data, getAfter(order(key)).data,
+          resource.data, request.resource.data);
+
+        match /items/{item} {
+          // V2 headers and items are written only by the trusted callable transaction.
+          allow get, list: if linkedReportParticipant(key, rid);
+        }
+      }
+    }
+
+    function linkedReportParticipant(key, rid) {
+      let source = get(order(key)).data;
+      return source.inspectionReportId == rid && participant(source);
+    }
+
+    function reviewCreate(key, d) {
+      let o = get(order(key)).data;
+      return customerOf(o) && o.status == 'completed' && o.get('customerReceivedAt', null) is timestamp
+        && d.orderId == key && d.customerId == uid() && d.workshopId == o.workshopId
+        && profile(o.workshopId).role == 'workshop'
+        && d.get('vehicleId', null) == o.get('vehicleId', null)
+        && d.keys().hasOnly(['orderId', 'customerId', 'workshopId', 'vehicleId', 'rating',
+          'feedbackCategories', 'comment', 'createdAt'])
+        && d.createdAt == request.time && rating(d.rating)
+        && d.feedbackCategories is list && d.feedbackCategories.size() == d.feedbackCategories.toSet().size()
+        && d.feedbackCategories.hasOnly(['repairQuality', 'pricing', 'completionTime', 'customerTreatment',
+          'pickupDelivery', 'communication', 'other'])
+        && (o.get('remotePickup', false) == true || !d.feedbackCategories.hasAny(['pickupDelivery']))
+        && text(d.comment, 5000) && (d.rating > 3 || d.feedbackCategories.size() > 0)
+        && ((d.rating > 3 && !d.feedbackCategories.hasAny(['other'])) || filled(d.comment, 5000));
+    }
+    function rating(n) { return n is int && n >= 1 && n <= 5; }
+    function ratingPair(s, d) { return fields(s, ['rating']) && s.rating == d.rating; }
+    match /serviceReviews/{key} {
+      allow get: if participant(get(order(key)).data);
+      allow list: if workshopOf(resource.data);
+      allow create: if reviewCreate(key, request.resource.data)
+        && !exists(star(request.resource.data.workshopId, key))
+        && ratingPair(getAfter(star(request.resource.data.workshopId, key)).data, request.resource.data);
+    }
+    match /workshopRatings/{shop}/stars/{key} {
+      // This legacy star record is a private integrity pair. Only the order
+      // owner can check existence during review submission.
+      allow get: if customerOf(get(order(key)).data) && get(order(key)).data.workshopId == shop;
+      allow create: if !exists(review(key)) && getAfter(review(key)).data.workshopId == shop
+        && reviewCreate(key, getAfter(review(key)).data)
+        && ratingPair(request.resource.data, getAfter(review(key)).data);
+    }
+
+    match /support_tickets/{key} {
+      allow create: if verified()
+        && fields(request.resource.data, ['userId', 'email', 'message', 'status', 'createdAt'])
+        && request.resource.data.userId == uid() && request.resource.data.email == request.auth.token.email
+        && request.resource.data.status == 'pending' && request.resource.data.createdAt == request.time
+        && filled(request.resource.data.message, 10000);
+    }
+
+    // F3 uses an array of maps. Firestore Rules have no iteration. These
+    // bounded positional checks keep all prices and all non-decision fields immutable.
+    function money(v) { return v is number && v >= 0 && v <= 1000000000000; }
+    function item(m, initial) {
+      return m is map && m.id is string && m.id.size() > 0 && m.name is string && m.name.size() > 0
+        && money(m.partPrice) && money(m.laborCost)
+        && ((m.condition == 'green' && m.partPrice == 0 && m.laborCost == 0 && m.approvalStatus == 'notRequired')
+          || (m.condition in ['red', 'orange']
+            && (initial ? m.approvalStatus == 'pending' : m.approvalStatus in ['pending', 'approved', 'rejected'])));
+    }
+    function itemAt(items, n, initial) { return items.size() <= n || item(items[n], initial); }
+    function idAt(items, n) { return items.size() <= n ? '' : items[n].id; }
+    function stateAt(items, n) { return items.size() > n ? items[n].approvalStatus : 'missing'; }
+    function approvalStates(items) {
+      return [stateAt(items, 0), stateAt(items, 1), stateAt(items, 2), stateAt(items, 3)];
+    }
+    function changedItem(a, b, n) { return a.size() > n && a[n] != b[n] ? 1 : 0; }
+    function decisionAt(a, b, n) {
+      return a.size() <= n || a[n] == b[n] || (a[n].condition in ['red', 'orange'] && a[n].approvalStatus == 'pending'
+        && b[n].approvalStatus in ['approved', 'rejected']
+        && changed(a[n], b[n], ['approvalStatus']));
+    }
+    function validReportItems(items, initial) {
+      return items is list && items.size() > 0 && items.size() <= 4
+        && itemAt(items, 0, initial) && itemAt(items, 1, initial)
+        && itemAt(items, 2, initial) && itemAt(items, 3, initial)
+        && [idAt(items, 0), idAt(items, 1), idAt(items, 2), idAt(items, 3)]
+          .removeAll(['']).toSet().size() == items.size();
+    }
+    function validItemDecision(a, b) {
+      return b is list && b.size() == a.size()
+        && changedItem(a, b, 0) + changedItem(a, b, 1) + changedItem(a, b, 2) + changedItem(a, b, 3) == 1
+        && decisionAt(a, b, 0) && decisionAt(a, b, 1)
+        && decisionAt(a, b, 2) && decisionAt(a, b, 3);
+    }
+  }
+}

@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
-import 'package:firebase_core/firebase_core.dart';
+import '../theme/garage_theme.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:easy_localization/easy_localization.dart' show DateFormat;
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/inspection_item_model.dart';
+import '../models/firestore_values.dart';
 import '../models/inspection_report_model.dart';
 import '../services/inspection_service.dart';
+import '../services/order_service.dart';
+import '../widgets/customer_order_timeline.dart';
+import '../widgets/customer_service_review.dart';
+import '../widgets/order_category_label.dart';
 
 class OrderDetailsScreen extends StatefulWidget {
   final String orderId;
@@ -19,153 +23,157 @@ class OrderDetailsScreen extends StatefulWidget {
 
 class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   String get orderId => widget.orderId;
-
-  @override
-  void initState() {
-    super.initState();
-    if (kDebugMode) {
-      debugPrint('[OrderDetails] orderId: $orderId');
-      debugPrint(
-        '[OrderDetails] projectId: ${Firebase.app().options.projectId}',
-      );
-      debugPrint('[OrderDetails] documentPath: orders/$orderId');
-    }
-  }
+  bool _cancelling = false;
 
   // دوال مساعدة لحالة الطلبات
   // ─── دوال مساعدة لترجمة حالة الطلب وتحديد اللون ────────────────
   Color _getStatusColor(String status) {
     switch (status) {
       case 'pending':
-        return Colors.orange;
+        return context.garageColors.warning;
       case 'accepted':
-        return Colors.green; // 🚀 أضفنا حالة القبول باللون الأخضر
+        return context
+            .garageColors
+            .success; // 🚀 أضفنا حالة القبول باللون الأخضر
       case 'refused':
-        return Colors.redAccent; // 🚀 أضفنا حالة الرفض باللون الأحمر
+        return context.garageColors.error; // 🚀 أضفنا حالة الرفض باللون الأحمر
       case 'driver_assigned':
-        return Colors.blue;
+        return context.garageColors.info;
       case 'picked_up':
-        return Colors.purple;
+        return context.garageColors.info;
       case 'inspecting':
-        return Colors.indigo;
+        return context.garageColors.info;
       case 'pending_approval':
-        return Colors.amber;
+        return context.garageColors.warning;
       case 'fixing':
-        return Colors.teal;
+        return context.garageColors.success;
       case 'ready':
-        return Colors.green;
+        return context.garageColors.success;
       case 'completed':
-        return Colors.grey;
+        return context.garageColors.textSecondary;
       case 'cancelled':
-        return Colors.redAccent;
+        return context.garageColors.error;
       default:
-        return Colors.orange;
+        return context.garageColors.warning;
     }
   }
 
-  String _getStatusText(String status) {
-    switch (status) {
-      case 'pending':
-        return 'بانتظار القبول';
-      case 'accepted':
-        return 'مقبول'; // 🚀 ترجمة accepted
-      case 'refused':
-        return 'مرفوض'; // 🚀 ترجمة refused
-      case 'driver_assigned':
-        return 'تم تعيين سائق';
-      case 'picked_up':
-        return 'تم الاستلام';
-      case 'inspecting':
-        return 'قيد الفحص';
-      case 'pending_approval':
-        return 'بانتظار موافقتك';
-      case 'fixing':
-        return 'قيد الإصلاح';
-      case 'ready':
-        return 'جاهز للتسليم (طلب قديم)';
-      case 'completed':
-        return 'مكتمل';
-      case 'cancelled':
-        return 'ملغي';
-      default:
-        return status; // في حال ظهرت حالة جديدة غير مسجلة
-    }
-  }
+  String _getStatusText(String status) => context.tr(switch (status) {
+    'pending' ||
+    'accepted' ||
+    'refused' ||
+    'driver_assigned' ||
+    'picked_up' ||
+    'inspecting' ||
+    'pending_approval' ||
+    'fixing' ||
+    'ready' ||
+    'completed' ||
+    'cancelled' => 'tracking_badge_$status',
+    _ => 'workshop_history_unavailable',
+  });
 
   // دالة لإلغاء الطلب
-  Future<void> _cancelOrder(BuildContext context) async {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF2D3E53),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.warning_rounded, color: Colors.redAccent),
-            SizedBox(width: 10),
-            Text(
-              'إلغاء الطلب',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
+  Future<void> _cancelOrder() async {
+    if (_cancelling) return;
+    setState(() => _cancelling = true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: context.garageColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: Row(
+            children: [
+              Icon(Icons.warning_rounded, color: context.garageColors.error),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  context.tr('tracking_cancel_action'),
+                  style: TextStyle(
+                    color: context.garageColors.textPrimary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            context.tr('tracking_cancel_prompt'),
+            style: TextStyle(color: context.garageColors.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(
+                context.tr('tracking_cancel_back'),
+                style: TextStyle(color: context.garageColors.textSecondary),
+              ),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: context.garageColors.errorSurface,
+                foregroundColor: context.garageColors.error,
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(
+                context.tr('tracking_cancel_confirm'),
+                style: TextStyle(color: context.garageColors.textPrimary),
               ),
             ),
           ],
         ),
-        content: const Text(
-          'هل أنت متأكد من رغبتك في إلغاء هذا الطلب؟',
-          style: TextStyle(color: Colors.white70),
+      );
+      if (!mounted || confirmed != true) return;
+      await OrderService().cancelCustomerOrder(orderId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.tr('tracking_cancelled')),
+          backgroundColor: context.garageColors.errorSurface,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('تراجع', style: TextStyle(color: Colors.white54)),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error is WorkshopWorkflowException
+                ? error.localizedMessage
+                : context.tr('tracking_cancel_failed'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () async {
-              Navigator.pop(context);
-              await FirebaseFirestore.instance
-                  .collection('orders')
-                  .doc(orderId)
-                  .update({'status': 'cancelled'});
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('تم إلغاء الطلب'),
-                    backgroundColor: Colors.redAccent,
-                  ),
-                );
-              }
-            },
-            child: const Text(
-              'نعم، إلغاء',
-              style: TextStyle(color: Colors.white),
-            ),
-          ),
-        ],
-      ),
-    );
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _cancelling = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: context.locale.languageCode == 'ar'
+          ? TextDirection.rtl
+          : TextDirection.ltr,
       child: Scaffold(
-        backgroundColor: const Color(0xFF1E293B),
+        backgroundColor: context.garageColors.background,
         appBar: AppBar(
-          title: const Text(
-            'تفاصيل الطلب',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          title: Text(
+            context.tr('tracking_order_details'),
+            style: TextStyle(
+              color: context.garageColors.textPrimary,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-          backgroundColor: const Color(0xFF0F172A),
+          backgroundColor: context.garageColors.background,
           elevation: 0,
           centerTitle: true,
           leading: IconButton(
-            icon: const Icon(
+            icon: Icon(
               Icons.arrow_back_ios_new_rounded,
-              color: Colors.white,
+              color: context.garageColors.textPrimary,
             ),
             onPressed: () => Navigator.pop(context),
           ),
@@ -176,14 +184,14 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
           builder: (context, authSnapshot) {
             final user = authSnapshot.data;
             if (authSnapshot.hasError || user == null) {
-              return const Center(
+              return Center(
                 child: Text(
-                  'يرجى تسجيل الدخول لعرض تفاصيل الطلب.',
-                  style: TextStyle(color: Colors.white),
+                  context.tr('tracking_sign_in'),
+                  style: TextStyle(color: context.garageColors.textPrimary),
                 ),
               );
             }
-            return StreamBuilder<DocumentSnapshot>(
+            return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
               key: ValueKey('$orderId:${user.uid}'),
               stream: FirebaseFirestore.instance
                   .collection('orders')
@@ -191,46 +199,45 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                   .snapshots(),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return const Center(
+                  return Center(
                     child: Text(
-                      'تعذر تحميل الطلب. تحقق من الاتصال وصلاحيات الوصول.',
-                      style: TextStyle(color: Colors.white),
+                      context.tr('tracking_load_error'),
+                      style: TextStyle(color: context.garageColors.textPrimary),
                     ),
                   );
                 }
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(
-                    child: CircularProgressIndicator(color: Color(0xFFF59E0B)),
+                  return Center(
+                    child: CircularProgressIndicator(
+                      color: context.garageColors.warning,
+                    ),
                   );
                 }
                 if (!snapshot.hasData || !snapshot.data!.exists) {
-                  return const Center(
+                  return Center(
                     child: Text(
-                      'الطلب غير موجود',
-                      style: TextStyle(color: Colors.white),
+                      context.tr('tracking_not_found'),
+                      style: TextStyle(color: context.garageColors.textPrimary),
                     ),
                   );
                 }
 
-                final data = snapshot.data!.data() as Map<String, dynamic>;
+                final data = snapshot.data!.data() ?? const <String, dynamic>{};
                 // Client-side display guard; Firestore Rules must enforce access too.
-                if (data['customerId'] != user.uid) {
-                  return const Center(
+                if (data['customerId'] != user.uid ||
+                    FirebaseAuth.instance.currentUser?.uid != user.uid) {
+                  return Center(
                     child: Text(
-                      'لا يمكنك عرض تفاصيل طلب تابع لمستخدم آخر.',
-                      style: TextStyle(color: Colors.white),
+                      context.tr('tracking_owner_only'),
+                      style: TextStyle(color: context.garageColors.textPrimary),
                     ),
                   );
                 }
-                final reportId = data['inspectionReportId'];
-                final status = data['status'] ?? 'pending';
-                final createdAt = data['createdAt'] as Timestamp?;
-                final dateString = createdAt != null
-                    ? DateFormat(
-                        'yyyy-MM-dd / hh:mm a',
-                      ).format(createdAt.toDate())
-                    : 'غير متوفر';
-
+                final reportId = firestoreDocumentId(
+                  data['inspectionReportId'],
+                );
+                final status = firestoreString(data['status']) ?? '';
+                final issueImageUrl = firestoreImageUrl(data['issueImageUrl']);
                 return SingleChildScrollView(
                   padding: const EdgeInsets.all(24),
                   child: Column(
@@ -266,24 +273,18 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'تاريخ الطلب: $dateString',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 13,
-                              ),
-                            ),
                           ],
                         ),
                       ),
                       const SizedBox(height: 32),
+                      CustomerOrderTimeline(order: data),
+                      const SizedBox(height: 32),
 
                       // 2. تفاصيل المركبة والمشكلة
-                      const Text(
-                        'المعلومات الأساسية',
+                      Text(
+                        context.tr('tracking_basic_info'),
                         style: TextStyle(
-                          color: Colors.white,
+                          color: context.garageColors.textPrimary,
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
                         ),
@@ -292,38 +293,55 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                       Container(
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF334155).withValues(alpha: 0.4),
+                          color: context.garageColors.surfaceRaised.withValues(
+                            alpha: 0.4,
+                          ),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Column(
                           children: [
                             _buildDetailRow(
                               Icons.directions_car_rounded,
-                              'المركبة',
-                              data['carModel'] ?? 'غير محدد',
+                              context.tr('workshop_history_vehicle'),
+                              firestoreString(data['carModel']) ??
+                                  context.tr('workshop_history_unavailable'),
                             ),
-                            const Divider(color: Colors.white10, height: 30),
+                            Divider(
+                              color: context.garageColors.border,
+                              height: 30,
+                            ),
                             // 🚀 تم تعديل الحقل من category إلى faultType
                             _buildDetailRow(
                               Icons.category_rounded,
-                              'نوع الخدمة',
-                              data['faultType'] ?? 'غير محدد',
+                              context.tr('tracking_service_type'),
+                              orderCategoryLabel(
+                                context,
+                                firestoreString(data['faultType']) ??
+                                    context.tr('workshop_history_unavailable'),
+                              ),
                             ),
-                            const Divider(color: Colors.white10, height: 30),
+                            Divider(
+                              color: context.garageColors.border,
+                              height: 30,
+                            ),
                             if (data['remotePickup'] == true) ...[
                               _buildDetailRow(
                                 Icons.delivery_dining_rounded,
-                                'خدمة الاستلام',
-                                'استلام من الموقع',
-                                iconColor: const Color(0xFFF59E0B),
+                                context.tr('tracking_pickup_service'),
+                                context.tr('tracking_pickup_location'),
+                                iconColor: context.garageColors.warning,
                               ),
-                              const Divider(color: Colors.white10, height: 30),
+                              Divider(
+                                color: context.garageColors.border,
+                                height: 30,
+                              ),
                             ],
                             // 🚀 تم تعديل الحقل من issueDescription إلى description
                             _buildDetailRow(
                               Icons.handyman_rounded,
-                              'تفاصيل العطل',
-                              data['description'] ?? 'لا يوجد تفاصيل',
+                              context.tr('tracking_issue'),
+                              firestoreString(data['description']) ??
+                                  context.tr('tracking_no_description'),
                             ),
                           ],
                         ),
@@ -333,25 +351,17 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                       _CustomerInspectionReport(
                         key: ValueKey('$orderId:$reportId:${user.uid}'),
                         orderId: orderId,
-                        decisionsAllowed:
-                            [
-                              'inspecting',
-                              'pending_approval',
-                            ].contains(status) &&
-                            data['inspectionStatus'] == 'awaitingApproval',
-                        reportId: reportId is String && reportId.isNotEmpty
-                            ? reportId
-                            : null,
+                        decisionsAllowed: orderNeedsInspectionDecision(data),
+                        reportId: reportId,
                       ),
                       const SizedBox(height: 32),
 
                       // 3. صورة العطل (إن وجدت)
-                      if (data['issueImageUrl'] != null &&
-                          data['issueImageUrl'].toString().isNotEmpty) ...[
-                        const Text(
-                          'صورة العطل المرفقة',
+                      if (issueImageUrl != null) ...[
+                        Text(
+                          context.tr('tracking_issue_photo'),
                           style: TextStyle(
-                            color: Colors.white,
+                            color: context.garageColors.textPrimary,
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
                           ),
@@ -360,37 +370,52 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                         ClipRRect(
                           borderRadius: BorderRadius.circular(20),
                           child: Image.network(
-                            data['issueImageUrl'],
+                            issueImageUrl,
                             width: double.infinity,
                             height: 200,
                             fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => SizedBox(
+                              height: 200,
+                              child: Center(
+                                child: Text(
+                                  context.tr('workshop_history_image_error'),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 40),
                       ],
 
+                      if (status == 'completed')
+                        CustomerServiceReview(
+                          key: ValueKey(widget.orderId),
+                          orderId: widget.orderId,
+                          received: data['customerReceivedAt'] is Timestamp,
+                          remotePickup: data['remotePickup'] == true,
+                        ),
                       // 4. زر إلغاء الطلب (يظهر فقط إذا كان بانتظار القبول)
-                      if (status == 'pending') ...[
+                      if (CustomerOrderCancellation.isPending(data)) ...[
                         SizedBox(
                           width: double.infinity,
                           height: 56,
                           child: OutlinedButton.icon(
-                            onPressed: () => _cancelOrder(context),
-                            icon: const Icon(
+                            onPressed: _cancelling ? null : _cancelOrder,
+                            icon: Icon(
                               Icons.cancel_rounded,
-                              color: Colors.redAccent,
+                              color: context.garageColors.error,
                             ),
-                            label: const Text(
-                              'إلغاء الطلب',
+                            label: Text(
+                              context.tr('tracking_cancel_action'),
                               style: TextStyle(
-                                color: Colors.redAccent,
+                                color: context.garageColors.error,
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                             style: OutlinedButton.styleFrom(
-                              side: const BorderSide(
-                                color: Colors.redAccent,
+                              side: BorderSide(
+                                color: context.garageColors.error,
                                 width: 1.5,
                               ),
                               shape: RoundedRectangleBorder(
@@ -417,12 +442,16 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     IconData icon,
     String title,
     String value, {
-    Color iconColor = Colors.white54,
+    Color? iconColor,
   }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: iconColor, size: 20),
+        Icon(
+          icon,
+          color: iconColor ?? context.garageColors.textSecondary,
+          size: 20,
+        ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
@@ -430,13 +459,16 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
             children: [
               Text(
                 title,
-                style: const TextStyle(color: Colors.white54, fontSize: 13),
+                style: TextStyle(
+                  color: context.garageColors.textSecondary,
+                  fontSize: 13,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
                 value,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: context.garageColors.textPrimary,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                 ),
@@ -496,8 +528,8 @@ class _CustomerInspectionReportState extends State<_CustomerInspectionReport> {
         SnackBar(
           content: Text(
             decision == PartApprovalStatus.approved
-                ? 'تم حفظ موافقتك على الإصلاح.'
-                : 'تم حفظ رفض الإصلاح.',
+                ? context.tr('tracking_decision_approved')
+                : context.tr('tracking_decision_declined'),
           ),
         ),
       );
@@ -506,9 +538,9 @@ class _CustomerInspectionReportState extends State<_CustomerInspectionReport> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              error is InspectionDecisionException
-                  ? error.message
-                  : 'تعذر حفظ القرار. تحقق من الاتصال وصلاحيات الوصول وحاول مجدداً.',
+              error is InspectionActionException
+                  ? context.tr(error.messageKey)
+                  : context.tr('f3_connection_error'),
             ),
           ),
         );
@@ -526,17 +558,20 @@ class _CustomerInspectionReportState extends State<_CustomerInspectionReport> {
       return _message(_approval(saved));
     }
     if (_savingItems.contains(item.id)) {
-      return const Padding(
-        padding: EdgeInsets.only(top: 12),
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
         child: Row(
           children: [
-            SizedBox(
+            const SizedBox(
               width: 18,
               height: 18,
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
-            SizedBox(width: 10),
-            Text('جارٍ حفظ القرار...', style: TextStyle(color: Colors.white70)),
+            const SizedBox(width: 10),
+            Text(
+              context.tr('tracking_decision_saving'),
+              style: TextStyle(color: context.garageColors.textSecondary),
+            ),
           ],
         ),
       );
@@ -556,14 +591,17 @@ class _CustomerInspectionReportState extends State<_CustomerInspectionReport> {
           FilledButton(
             onPressed: () => _decide(item, PartApprovalStatus.approved),
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF10B981),
+              backgroundColor: context.garageColors.successStrong,
+              foregroundColor: context.garageColors.onAccent,
             ),
-            child: const Text('موافق على الإصلاح'),
+            child: Text(context.tr('tracking_decision_approve')),
           ),
           OutlinedButton(
             onPressed: () => _decide(item, PartApprovalStatus.rejected),
-            style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent),
-            child: const Text('رفض الإصلاح'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: context.garageColors.error,
+            ),
+            child: Text(context.tr('tracking_decision_decline')),
           ),
         ],
       ),
@@ -583,37 +621,47 @@ class _CustomerInspectionReportState extends State<_CustomerInspectionReport> {
   }
 
   Color _color(PartCondition condition) => switch (condition) {
-    PartCondition.red => const Color(0xFFEF4444),
-    PartCondition.orange => const Color(0xFFF59E0B),
-    PartCondition.green => const Color(0xFF10B981),
+    PartCondition.red => context.garageColors.error,
+    PartCondition.orange => context.garageColors.warning,
+    PartCondition.green => context.garageColors.successStrong,
   };
 
   String _condition(PartCondition condition) => switch (condition) {
-    PartCondition.red => '🔴 خطيرة - تحتاج إصلاح عاجل',
-    PartCondition.orange => '🟠 مستهلكة - يُنصح بتغييرها',
-    PartCondition.green => '🟢 سليمة - للمعلومات فقط',
+    PartCondition.red => context.tr('workshop_history_condition_red'),
+    PartCondition.orange => context.tr('workshop_history_condition_orange'),
+    PartCondition.green => context.tr('workshop_history_condition_green'),
   };
 
   String _approval(PartApprovalStatus status) => switch (status) {
-    PartApprovalStatus.pending => 'بانتظار موافقتك',
-    PartApprovalStatus.approved => 'تمت الموافقة على الإصلاح',
-    PartApprovalStatus.rejected => 'تم رفض الإصلاح',
-    PartApprovalStatus.notRequired => 'لا تتطلب موافقة',
+    PartApprovalStatus.pending => context.tr(
+      'workshop_history_decision_pending',
+    ),
+    PartApprovalStatus.approved => context.tr(
+      'workshop_history_decision_approved',
+    ),
+    PartApprovalStatus.rejected => context.tr(
+      'workshop_history_decision_rejected',
+    ),
+    PartApprovalStatus.notRequired => context.tr(
+      'workshop_history_decision_optional',
+    ),
   };
 
-  Widget _message(String message) =>
-      Text(message, style: const TextStyle(color: Colors.white70));
+  Widget _message(String message) => Text(
+    message,
+    style: TextStyle(color: context.garageColors.textSecondary),
+  );
 
   Widget _card(Widget child) => Container(
     width: double.infinity,
     margin: const EdgeInsets.only(bottom: 12),
     padding: const EdgeInsets.all(20),
     decoration: BoxDecoration(
-      color: const Color(0xFF334155).withValues(alpha: 0.4),
+      color: context.garageColors.surfaceRaised.withValues(alpha: 0.4),
       borderRadius: BorderRadius.circular(20),
     ),
     child: DefaultTextStyle(
-      style: const TextStyle(color: Colors.white70, height: 1.6),
+      style: TextStyle(color: context.garageColors.textSecondary, height: 1.6),
       child: child,
     ),
   );
@@ -622,44 +670,44 @@ class _CustomerInspectionReportState extends State<_CustomerInspectionReport> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const Text(
-        '📋 تقرير الفحص',
+      Text(
+        context.tr('workshop_history_report_title'),
         style: TextStyle(
-          color: Colors.white,
+          color: context.garageColors.textPrimary,
           fontSize: 18,
           fontWeight: FontWeight.bold,
         ),
       ),
       const SizedBox(height: 16),
       if (_reportStream == null)
-        _message('لم يتم إرسال تقرير فحص لهذا الطلب بعد.')
+        _message(context.tr('tracking_report_not_sent'))
       else
         StreamBuilder<InspectionReport?>(
           stream: _reportStream,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return _message(
-                'تعذر تحميل تقرير الفحص. تحقق من الاتصال وصلاحيات الوصول.',
-              );
+              return _message(context.tr('workshop_history_report_error'));
             }
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(
-                child: CircularProgressIndicator(color: Color(0xFFF59E0B)),
+              return Center(
+                child: CircularProgressIndicator(
+                  color: context.garageColors.warning,
+                ),
               );
             }
             final report = snapshot.data;
             if (report == null) {
-              return _message('لم يتم العثور على تقرير الفحص المرتبط بالطلب.');
+              return _message(context.tr('workshop_history_report_missing'));
             }
             if (report.orderId != widget.orderId ||
                 report.id != widget.reportId) {
-              return _message('بيانات تقرير الفحص لا تطابق هذا الطلب.');
+              return _message(context.tr('tracking_report_bad_link'));
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (report.items.isEmpty)
-                  _message('لا توجد قطع في تقرير الفحص.'),
+                  _message(context.tr('tracking_report_empty')),
                 ...report.items.map(
                   (item) => _card(
                     Column(
@@ -667,8 +715,8 @@ class _CustomerInspectionReportState extends State<_CustomerInspectionReport> {
                       children: [
                         Text(
                           item.name,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: context.garageColors.textPrimary,
                             fontSize: 17,
                             fontWeight: FontWeight.bold,
                           ),
@@ -679,11 +727,25 @@ class _CustomerInspectionReportState extends State<_CustomerInspectionReport> {
                           style: TextStyle(color: _color(item.condition)),
                         ),
                         Text(
-                          'حالة الموافقة: ${_approval(_savedDecisions[item.id] ?? item.approvalStatus)}',
+                          context.tr(
+                            'workshop_history_report_state',
+                            args: [
+                              _approval(
+                                _savedDecisions[item.id] ?? item.approvalStatus,
+                              ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'ملاحظات الفني: ${item.notes.isEmpty ? 'لا توجد ملاحظات' : item.notes}',
+                          context.tr(
+                            'tracking_technician_notes',
+                            args: [
+                              item.notes.isEmpty
+                                  ? context.tr('tracking_notes_empty')
+                                  : item.notes,
+                            ],
+                          ),
                         ),
                         if (item.imageUrl != null &&
                             item.imageUrl!.isNotEmpty) ...[
@@ -695,22 +757,32 @@ class _CustomerInspectionReportState extends State<_CustomerInspectionReport> {
                               width: double.infinity,
                               height: 160,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) =>
-                                  _message('تعذر عرض صورة القطعة.'),
+                              errorBuilder: (_, _, _) => _message(
+                                context.tr('workshop_history_image_error'),
+                              ),
                             ),
                           ),
                         ],
                         const SizedBox(height: 12),
                         Text(
-                          'سعر القطعة: ${item.partPrice.toStringAsFixed(2)} د.أ',
+                          context.tr(
+                            'workshop_history_part_price',
+                            args: [item.partPrice.toStringAsFixed(2)],
+                          ),
                         ),
                         Text(
-                          'أجرة العمل: ${item.laborCost.toStringAsFixed(2)} د.أ',
+                          context.tr(
+                            'workshop_history_labor',
+                            args: [item.laborCost.toStringAsFixed(2)],
+                          ),
                         ),
                         Text(
-                          'المجموع: ${item.totalCost.toStringAsFixed(2)} د.أ',
-                          style: const TextStyle(
-                            color: Color(0xFFF59E0B),
+                          context.tr(
+                            'workshop_history_item_total',
+                            args: [item.totalCost.toStringAsFixed(2)],
+                          ),
+                          style: TextStyle(
+                            color: context.garageColors.warning,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -724,10 +796,16 @@ class _CustomerInspectionReportState extends State<_CustomerInspectionReport> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'إجمالي التكلفة التقديرية: ${report.totalEstimatedCost.toStringAsFixed(2)} د.أ',
+                        context.tr(
+                          'workshop_history_estimate',
+                          args: [report.totalEstimatedCost.toStringAsFixed(2)],
+                        ),
                       ),
                       Text(
-                        'إجمالي الإصلاحات الموافق عليها: ${report.totalApprovedCost.toStringAsFixed(2)} د.أ',
+                        context.tr(
+                          'workshop_history_approved_total',
+                          args: [report.totalApprovedCost.toStringAsFixed(2)],
+                        ),
                       ),
                       if (report.status == InspectionReportStatus.reviewed &&
                           !report.items.any(
@@ -736,12 +814,8 @@ class _CustomerInspectionReportState extends State<_CustomerInspectionReport> {
                                 item.approvalStatus ==
                                     PartApprovalStatus.approved,
                           ))
-                        const Text(
-                          'لا توجد إصلاحات وافق عليها الزبون؛ لا تُنفذ إصلاحات لهذا التقرير.',
-                        ),
-                      const Text(
-                        'الإصلاحات المرفوضة أو التي تنتظر الموافقة لا تدخل في مبلغ الفوترة.',
-                      ),
+                        Text(context.tr('workshop_history_no_approved')),
+                      Text(context.tr('workshop_history_billing_note')),
                     ],
                   ),
                 ),

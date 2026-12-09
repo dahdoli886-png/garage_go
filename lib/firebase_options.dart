@@ -29,11 +29,11 @@ class DefaultFirebaseOptions {
   // ─── Android config ─────────────────────────────────────────
   // هاد من google-services.json اللي عندك
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyDMhEoADwgKU8iNGmTD5rTQBA7Ns04DgdY',
+    apiKey: 'AIzaSyAU5zPT9qxFkeEMlvmjw8qt-bwEUqpQMHY',
     authDomain: 'garagego-7fbd5.firebaseapp.com',
     projectId: 'garagego-7fbd5',
     storageBucket: 'garagego-7fbd5.firebasestorage.app',
     messagingSenderId: '54366077263',
-    appId: '1:54366077263:web:7b92fa8f760f49a917853a',
+    appId: '1:54366077263:android:d4c58342bd85ef5217853a',
   );
 }

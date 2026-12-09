@@ -1,13 +1,26 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import '../widgets/workshop_rating_label.dart';
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
+import '../models/workshop_directory.dart';
+import '../services/workshop_directory_service.dart';
+import '../widgets/workshop_specialization_picker.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import '../models/firestore_values.dart';
+import '../widgets/order_category_label.dart';
+import '../theme/garage_theme.dart';
 import 'package:image_picker/image_picker.dart';
+
 import '../services/auth_service.dart';
+import '../services/order_service.dart';
 import 'my_vehicles_screen.dart';
 
 class AddOrderScreen extends StatefulWidget {
-  const AddOrderScreen({super.key});
+  final String? initialWorkshopId;
+
+  const AddOrderScreen({super.key, this.initialWorkshopId});
 
   @override
   State<AddOrderScreen> createState() => _AddOrderScreenState();
@@ -15,159 +28,773 @@ class AddOrderScreen extends StatefulWidget {
 
 class _AddOrderScreenState extends State<AddOrderScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _issueController = TextEditingController();
 
-  final User? user = FirebaseAuth.instance.currentUser;
-  final AuthService _authService = AuthService();
-  final ImagePicker _picker = ImagePicker();
+  final _issueController = TextEditingController();
+  final _cityController = TextEditingController();
+  final _streetController = TextEditingController();
+  final _detailsController = TextEditingController();
+
+  final _picker = ImagePicker();
+  final _authService = AuthService();
+  final _orderService = OrderService();
+
+  final List<File> _vehiclePhotos = [];
+  final Map<String, String> _uploadedPhotoUrls = {};
+
+  late final Stream<List<WorkshopDirectoryEntry>> _workshopsStream;
+  final _workshopFieldKey = GlobalKey<FormFieldState<String>>();
 
   bool _remotePickup = false;
   bool _isLoading = false;
 
-  String _selectedCategory = 'ميكانيك';
-  String? _selectedVehicle;
-  File? _issueImage;
+  String _selectedCategory = orderCategories.keys.first;
+  QueryDocumentSnapshot<Map<String, dynamic>>? _selectedVehicle;
+  String? _selectedWorkshopId;
 
-  final List<String> _categories = [
-    'ميكانيك',
-    'كهرباء',
-    'تكييف',
-    'إطارات',
-    'سمكرة',
-    'أخرى',
-  ];
+  File? _issueImage;
+  String? _uploadedIssuePath;
+  String? _uploadedIssueUrl;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _selectedWorkshopId = widget.initialWorkshopId;
+
+    _workshopsStream = WorkshopDirectoryService().watchApproved();
+  }
 
   @override
   void dispose() {
     _issueController.dispose();
+    _cityController.dispose();
+    _streetController.dispose();
+    _detailsController.dispose();
     super.dispose();
   }
 
-  // دالة اختيار الصورة من الاستوديو
-  Future<void> _pickImage() async {
+  void _showMessage(String message, {bool error = true}) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error
+            ? context.garageColors.errorSurface
+            : context.garageColors.successSurface,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  InputDecoration _inputDecoration(String label, IconData icon) {
+    return InputDecoration(
+      labelText: label,
+      labelStyle: TextStyle(color: context.garageColors.textSecondary),
+      prefixIcon: Icon(icon, color: context.garageColors.warning),
+      filled: true,
+      fillColor: context.garageColors.surfaceRaised,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: context.garageColors.outline),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: context.garageColors.warning, width: 2),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 24, bottom: 12),
+      child: Text(
+        title,
+        style: TextStyle(
+          color: context.garageColors.textPrimary,
+          fontSize: 16,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
+  Widget _addressField({
+    required TextEditingController controller,
+    required String label,
+    required IconData icon,
+    bool requiredField = true,
+    int maxLines = 1,
+  }) {
+    return TextFormField(
+      controller: controller,
+      enabled: !_isLoading,
+      maxLines: maxLines,
+      style: TextStyle(color: context.garageColors.textPrimary),
+      decoration: _inputDecoration(label, icon),
+      validator: (value) {
+        if (requiredField && (value == null || value.trim().isEmpty)) {
+          return 'ui_required'.tr(context: context);
+        }
+        return null;
+      },
+    );
+  }
+
+  Future<void> _pickIssueImage() async {
+    if (_isLoading) return;
+
     try {
-      final XFile? pickedFile = await _picker.pickImage(
+      final image = await _picker.pickImage(
         source: ImageSource.gallery,
         imageQuality: 70,
       );
-      if (pickedFile != null) {
-        setState(() {
-          _issueImage = File(pickedFile.path);
-        });
-      }
-    } catch (e) {
-      _showModernSnackBar('حدث خطأ أثناء اختيار الصورة', Colors.redAccent);
+
+      if (image == null || !mounted) return;
+
+      setState(() {
+        _issueImage = File(image.path);
+        _uploadedIssuePath = null;
+        _uploadedIssueUrl = null;
+      });
+    } catch (_) {
+      _showMessage('ui_could_not_select_the_issue_photo'.tr(context: context));
     }
   }
 
-  // ─── دالة إرسال الطلب (المعدلة لتتوافق مع الورشة) ─────────────
+  Future<void> _pickVehiclePhotos() async {
+    if (_isLoading) return;
+
+    try {
+      if (_vehiclePhotos.length >= 6) {
+        _showMessage('ui_you_can_add_up_to_six_photos'.tr(context: context));
+        return;
+      }
+
+      final selected = await _picker.pickMultiImage(imageQuality: 70);
+
+      if (!mounted || selected.isEmpty) return;
+
+      final remaining = 6 - _vehiclePhotos.length;
+
+      final existingPaths = _vehiclePhotos.map((file) => file.path).toSet();
+
+      final additions = <File>[];
+
+      for (final image in selected) {
+        if (!existingPaths.add(image.path)) continue;
+
+        if (additions.length >= remaining) break;
+
+        additions.add(File(image.path));
+      }
+
+      setState(() {
+        _vehiclePhotos.addAll(additions);
+      });
+
+      if (selected.length > remaining) {
+        _showMessage(
+          'ui_you_have_reached_the_photo_limit'.tr(context: context),
+        );
+      }
+    } catch (_) {
+      _showMessage('ui_could_not_select_vehicle_photos'.tr(context: context));
+    }
+  }
+
+  Widget _workshopSelector() {
+    return StreamBuilder<List<WorkshopDirectoryEntry>>(
+      stream: _workshopsStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Text(
+            context.tr('directory_load_error'),
+            style: TextStyle(color: context.garageColors.error),
+          );
+        }
+        if (!snapshot.hasData) {
+          return Center(
+            child: CircularProgressIndicator(
+              color: context.garageColors.warning,
+            ),
+          );
+        }
+        final workshops = snapshot.data!;
+        if (workshops.isEmpty) {
+          return Text(
+            context.tr('directory_empty'),
+            style: TextStyle(color: context.garageColors.textSecondary),
+          );
+        }
+        final selected = WorkshopDirectoryEntry.selection(
+          workshops,
+          _selectedWorkshopId,
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DropdownButtonFormField<String>(
+              key: _workshopFieldKey,
+              initialValue: selected?.id,
+              isExpanded: true,
+              dropdownColor: context.garageColors.background,
+              style: TextStyle(color: context.garageColors.textPrimary),
+              decoration: _inputDecoration(
+                context.tr('directory_selected_workshop'),
+                Icons.store_rounded,
+              ),
+              items: [
+                for (final workshop in workshops)
+                  DropdownMenuItem(
+                    value: workshop.id,
+                    child: Text(
+                      workshop.displayName,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: _isLoading
+                  ? null
+                  : (value) {
+                      setState(() => _selectedWorkshopId = value);
+                    },
+              validator: (value) =>
+                  WorkshopDirectoryEntry.selection(workshops, value) == null
+                  ? context.tr('directory_select_required')
+                  : null,
+            ),
+            if (selected != null) ...[
+              const SizedBox(height: 8),
+              WorkshopRatingLabel(workshop: selected),
+              WorkshopSpecializationLabels(
+                specializations: selected.specializations,
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _vehicleSelector() {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+
+    if (uid == null) {
+      return Text(
+        'ui_sign_in_to_continue'.tr(context: context),
+        style: TextStyle(color: context.garageColors.error),
+      );
+    }
+
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('vehicles')
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Text(
+            'ui_could_not_load_your_vehicles'.tr(context: context),
+            style: TextStyle(color: context.garageColors.error),
+          );
+        }
+
+        if (!snapshot.hasData) {
+          return Center(
+            child: CircularProgressIndicator(
+              color: context.garageColors.warning,
+            ),
+          );
+        }
+
+        final vehicles = snapshot.data!.docs;
+
+        if (vehicles.isEmpty) {
+          return Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'ui_no_vehicles_added_yet_2'.tr(context: context),
+                  style: TextStyle(color: context.garageColors.textSecondary),
+                ),
+              ),
+              TextButton(
+                onPressed: _isLoading
+                    ? null
+                    : () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const MyVehiclesScreen(),
+                          ),
+                        );
+                      },
+                child: Text(
+                  'ui_add_vehicle'.tr(context: context),
+                  style: TextStyle(color: context.garageColors.warning),
+                ),
+              ),
+            ],
+          );
+        }
+
+        final selectedId = _selectedVehicle?.id;
+        final validSelection = vehicles.any((doc) => doc.id == selectedId);
+
+        return DropdownButtonFormField<String>(
+          key: ValueKey('vehicle_${validSelection ? selectedId : ""}'),
+          initialValue: validSelection ? selectedId : null,
+          isExpanded: true,
+          dropdownColor: context.garageColors.background,
+          style: TextStyle(color: context.garageColors.textPrimary),
+          decoration: _inputDecoration(
+            'ui_choose_a_vehicle'.tr(context: context),
+            Icons.directions_car_rounded,
+          ),
+          hint: Text(
+            'ui_select_your_vehicle'.tr(context: context),
+            style: TextStyle(color: context.garageColors.textSecondary),
+          ),
+          items: vehicles.map((doc) {
+            final data = doc.data();
+            final name =
+                '${data['brand']} ${data['model']} (${data['plateNumber']})';
+            return DropdownMenuItem<String>(
+              value: doc.id,
+              child: Text(name, overflow: TextOverflow.ellipsis),
+            );
+          }).toList(),
+          onChanged: _isLoading
+              ? null
+              : (value) {
+                  setState(() {
+                    _selectedVehicle = value == null
+                        ? null
+                        : vehicles.firstWhere((doc) => doc.id == value);
+                  });
+                },
+          validator: (value) {
+            return value == null
+                ? 'ui_choose_a_vehicle_2'.tr(context: context)
+                : null;
+          },
+        );
+      },
+    );
+  }
+
+  Widget _issueImagePicker() {
+    return GestureDetector(
+      onTap: _isLoading ? null : _pickIssueImage,
+      child: Container(
+        width: double.infinity,
+        height: 120,
+        decoration: BoxDecoration(
+          color: context.garageColors.surfaceRaised.withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: _issueImage == null
+                ? context.garageColors.outline
+                : context.garageColors.warning,
+          ),
+        ),
+        child: _issueImage != null
+            ? ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: Image.file(_issueImage!, fit: BoxFit.cover),
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.add_a_photo_rounded,
+                    color: context.garageColors.warning,
+                    size: 32,
+                  ),
+                  SizedBox(height: 8),
+                  Text(
+                    'ui_attach_an_issue_photo'.tr(context: context),
+                    style: TextStyle(color: context.garageColors.textSecondary),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _pickupToggle() {
+    return GestureDetector(
+      onTap: _isLoading
+          ? null
+          : () {
+              setState(() {
+                _remotePickup = !_remotePickup;
+              });
+            },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: _remotePickup
+              ? context.garageColors.warning.withValues(alpha: 0.15)
+              : context.garageColors.surfaceRaised.withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: _remotePickup
+                ? context.garageColors.warning
+                : Colors.transparent,
+            width: 2,
+          ),
+        ),
+        child: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: _remotePickup
+                  ? context.garageColors.warning
+                  : context.garageColors.background,
+              child: Icon(
+                Icons.delivery_dining_rounded,
+                color: _remotePickup
+                    ? GarageColors.onAccent
+                    : context.garageColors.textPrimary,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'ui_pickup_from_my_location'.tr(context: context),
+                    style: TextStyle(
+                      color: context.garageColors.textPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  SizedBox(height: 5),
+                  Text(
+                    'ui_a_driver_will_collect_your_vehicle'.tr(
+                      context: context,
+                    ),
+                    style: TextStyle(
+                      color: context.garageColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_remotePickup)
+              Icon(
+                Icons.check_circle_rounded,
+                color: context.garageColors.warning,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pickupFields() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionTitle('ui_pickup_address'.tr(context: context)),
+
+        _addressField(
+          controller: _cityController,
+          label: 'ui_city_or_area'.tr(context: context),
+          icon: Icons.location_city_rounded,
+        ),
+
+        const SizedBox(height: 12),
+
+        _addressField(
+          controller: _streetController,
+          label: 'ui_street'.tr(context: context),
+          icon: Icons.signpost_rounded,
+        ),
+
+        const SizedBox(height: 12),
+
+        _addressField(
+          controller: _detailsController,
+          label: 'ui_additional_details_or_landmark'.tr(context: context),
+          icon: Icons.edit_location_alt_rounded,
+          requiredField: false,
+          maxLines: 2,
+        ),
+
+        _sectionTitle('ui_vehicle_photos_for_this_order'.tr(context: context)),
+
+        Text(
+          context.tr(
+            'ui_pickup_photo_count',
+            args: ['${_vehiclePhotos.length}'],
+          ),
+          style: TextStyle(
+            color: context.garageColors.textSecondary,
+            fontSize: 13,
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _isLoading || _vehiclePhotos.length >= 6
+                ? null
+                : _pickVehiclePhotos,
+            icon: const Icon(Icons.add_photo_alternate_rounded),
+            label: Text('ui_choose_vehicle_photos'.tr(context: context)),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: context.garageColors.warning,
+              side: BorderSide(color: context.garageColors.warning),
+              padding: const EdgeInsets.all(16),
+            ),
+          ),
+        ),
+
+        if (_vehiclePhotos.isNotEmpty) ...[
+          const SizedBox(height: 14),
+
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: _vehiclePhotos.map((photo) {
+              return SizedBox(
+                width: 105,
+                height: 105,
+                child: Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.file(
+                        photo,
+                        width: 105,
+                        height: 105,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: IconButton(
+                        onPressed: _isLoading
+                            ? null
+                            : () {
+                                setState(() {
+                                  _vehiclePhotos.remove(photo);
+                                  _uploadedPhotoUrls.remove(photo.path);
+                                });
+                              },
+                        icon: Icon(
+                          Icons.cancel,
+                          color: context.garageColors.error,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ],
+    );
+  }
+
   Future<void> _submitOrder() async {
+    if (_isLoading) return;
+
     if (!_formKey.currentState!.validate()) return;
 
-    if (_selectedVehicle == null) {
-      _showModernSnackBar('يرجى اختيار المركبة أولاً', Colors.orange);
+    final currentUser = FirebaseAuth.instance.currentUser;
+
+    if (currentUser == null) {
+      _showMessage('ui_sign_in_again'.tr(context: context));
       return;
     }
 
-    setState(() => _isLoading = true);
+    final workshopId = _selectedWorkshopId;
+    final vehicle = _selectedVehicle;
+
+    if (workshopId == null ||
+        _workshopFieldKey.currentState?.value != workshopId) {
+      _showMessage(context.tr('directory_select_required'));
+      return;
+    }
+
+    if (vehicle == null) {
+      _showMessage('ui_choose_a_vehicle_first'.tr(context: context));
+      return;
+    }
+
+    final remotePickup = _remotePickup;
+
+    final city = _cityController.text.trim();
+    final street = _streetController.text.trim();
+    final details = _detailsController.text.trim();
+    final description = _issueController.text.trim();
+
+    final photos = List<File>.from(_vehiclePhotos);
+    final issueImage = _issueImage;
+    final category = _selectedCategory;
+
+    if (remotePickup) {
+      if (city.isEmpty || street.isEmpty) {
+        _showMessage(
+          'ui_enter_a_city_or_area_and_street_for_pickup'.tr(context: context),
+        );
+        return;
+      }
+
+      if (photos.length < 2 || photos.length > 6) {
+        _showMessage(
+          'ui_choose_two_to_six_vehicle_photos'.tr(context: context),
+        );
+        return;
+      }
+    }
+
+    setState(() {
+      _isLoading = true;
+    });
 
     try {
-      // 1. جلب اسم العميل من قاعدة البيانات لعرضه للورشة
-      DocumentSnapshot userDoc = await FirebaseFirestore.instance
+      final userDoc = await FirebaseFirestore.instance
           .collection('users')
-          .doc(user!.uid)
+          .doc(currentUser.uid)
           .get();
-      String customerName = 'عميل مجهول';
-      if (userDoc.exists &&
-          (userDoc.data() as Map<String, dynamic>).containsKey('name')) {
-        customerName = userDoc.get('name');
+
+      final rawName = userDoc.data()?['name'];
+
+      final customerName = rawName is String && rawName.trim().isNotEmpty
+          ? rawName.trim()
+          : 'عميل مجهول';
+
+      final vehicleData = vehicle.data();
+      final carBrand = firestoreString(vehicleData['brand']) ?? 'غير محدد';
+      final carModel =
+          "$carBrand ${vehicleData['model']} (${vehicleData['plateNumber']})";
+
+      String issueImageUrl = '';
+
+      if (issueImage != null) {
+        if (_uploadedIssuePath == issueImage.path &&
+            _uploadedIssueUrl != null) {
+          issueImageUrl = _uploadedIssueUrl!;
+        } else {
+          issueImageUrl = await _authService.uploadImage(
+            issueImage,
+            'order_issues',
+            currentUser.uid,
+          );
+
+          _validateUrl(issueImageUrl);
+
+          _uploadedIssuePath = issueImage.path;
+          _uploadedIssueUrl = issueImageUrl;
+        }
+
+        _validateUrl(issueImageUrl);
       }
 
-      // 2. استخراج اسم الشركة والموديل (بشكل تقريبي من النص)
-      List<String> carDetails = _selectedVehicle!.split(' ');
-      String carBrand = carDetails.isNotEmpty ? carDetails[0] : 'غير محدد';
+      final vehicleUrls = <String>[];
 
-      String imageUrl = '';
+      if (remotePickup) {
+        for (final photo in photos) {
+          var url = _uploadedPhotoUrls[photo.path];
 
-      // 3. إذا اختار العميل صورة، نرفعها لـ Cloudinary
-      if (_issueImage != null) {
-        imageUrl = await _authService.uploadImage(
-          _issueImage!,
-          'order_issues',
-          user!.uid,
-        );
+          if (url == null) {
+            url = await _authService.uploadImage(
+              photo,
+              'vehicle_pickup',
+              currentUser.uid,
+            );
+
+            _validateUrl(url);
+
+            _uploadedPhotoUrls[photo.path] = url;
+          }
+
+          _validateUrl(url);
+          vehicleUrls.add(url);
+        }
       }
 
-      // 4. حفظ الطلب في Firestore بالأسماء الصحيحة التي تقرأها الورشة 🚀
-      await FirebaseFirestore.instance.collection('orders').add({
-        'customerId': user!.uid,
-        'customerName': customerName, // 🚀
-        'carBrand': carBrand, // 🚀
-        'carModel': _selectedVehicle, // 🚀 النص كامل للمركبة
-        'faultType': _selectedCategory, // 🚀
-        'description': _issueController.text.trim(), // 🚀
-        'issueImageUrl': imageUrl,
-        'remotePickup': _remotePickup,
-        'status': 'pending',
-        'workshopId': 'all', // 🚀 الكلمة السحرية: متاح لجميع الورشات
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      await _orderService.addOrder(
+        customerName: customerName,
+        carBrand: carBrand,
+        carModel: carModel,
+        vehicleId: vehicle.id,
+        faultType: category,
+        issueDescription: description,
+        remotePickup: remotePickup,
+        workshopId: workshopId,
+        issueImageUrl: issueImageUrl,
+        pickupAddress: remotePickup
+            ? {
+                'cityArea': city,
+                'street': street,
+                if (details.isNotEmpty) 'additionalDetails': details,
+              }
+            : null,
+        vehiclePhotoUrls: remotePickup ? vehicleUrls : const [],
+      );
 
-      if (mounted) {
-        Navigator.pop(context);
-        _showModernSnackBar(
-          'تم إرسال طلبك بنجاح، بانتظار الورشة!',
-          Colors.green,
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        _showModernSnackBar('حدث خطأ أثناء الإرسال: $e', Colors.redAccent);
-      }
+      if (!mounted) return;
+
+      _showMessage(
+        'ui_order_sent_awaiting_workshop_acceptance'.tr(context: context),
+        error: false,
+      );
+
+      Navigator.pop(context);
+    } on WorkshopWorkflowException catch (e) {
+      _showMessage(e.localizedMessage);
+    } catch (_) {
+      _showMessage(
+        'ui_could_not_send_the_order_check_your_connecti'.tr(context: context),
+      );
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
-  void _showModernSnackBar(String message, Color color) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            Icon(
-              color == Colors.green
-                  ? Icons.check_circle_rounded
-                  : Icons.error_rounded,
-              color: Colors.white,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                message,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: color,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        margin: const EdgeInsets.all(20),
-        elevation: 10,
-      ),
-    );
+  void _validateUrl(String value) {
+    final uri = Uri.tryParse(value.trim());
+
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      throw WorkshopWorkflowException(
+        'ui_could_not_upload_a_photo'.tr(context: context),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF1E293B),
+      backgroundColor: context.garageColors.background,
       body: Column(
         children: [
-          // =========================================
-          // 1. الهيدر العصري
-          // =========================================
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.only(
               top: 60,
               left: 20,
@@ -175,452 +802,172 @@ class _AddOrderScreenState extends State<AddOrderScreen> {
               bottom: 30,
             ),
             decoration: BoxDecoration(
-              color: const Color(0xFF0F172A),
-              borderRadius: const BorderRadius.only(
+              color: context.garageColors.background,
+              borderRadius: BorderRadius.only(
                 bottomLeft: Radius.circular(40),
                 bottomRight: Radius.circular(40),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.3),
-                  blurRadius: 20,
-                  offset: const Offset(0, 10),
-                ),
-              ],
             ),
             child: Row(
               children: [
-                Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1E293B),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: IconButton(
-                    icon: const Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                    onPressed: () => Navigator.pop(context),
+                IconButton(
+                  onPressed: _isLoading ? null : () => Navigator.pop(context),
+                  icon: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: context.garageColors.textPrimary,
                   ),
                 ),
                 const SizedBox(width: 20),
-                const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'طلب صيانة',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'ui_maintenance_request'.tr(context: context),
+                        style: TextStyle(
+                          color: context.garageColors.textPrimary,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'أخبرنا بمشكلة سيارتك لنساعدك',
-                      style: TextStyle(color: Colors.white54, fontSize: 13),
-                    ),
-                  ],
+                      SizedBox(height: 4),
+                      Text(
+                        'ui_describe_your_vehicle_issue'.tr(context: context),
+                        style: TextStyle(
+                          color: context.garageColors.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
 
-          // =========================================
-          // 2. محتوى الفورم
-          // =========================================
           Expanded(
             child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
               physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.all(24.0),
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // --- 1. تصنيف المشكلة ---
-                    const Text(
-                      'نوع الخدمة المطلوبة',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
+                    _workshopSelector(),
+
+                    _sectionTitle('ui_service_needed'.tr(context: context)),
+
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
                       child: Row(
-                        children: _categories.map((category) {
-                          final isSelected = _selectedCategory == category;
+                        children: orderCategories.keys.map((category) {
+                          final selected = _selectedCategory == category;
+
                           return Padding(
-                            padding: const EdgeInsets.only(left: 8.0),
+                            padding: const EdgeInsets.only(left: 8),
                             child: ChoiceChip(
                               label: Text(
-                                category,
+                                orderCategoryLabel(context, category),
                                 style: TextStyle(
-                                  color: isSelected
-                                      ? Colors.white
-                                      : Colors.white70,
-                                  fontWeight: isSelected
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
+                                  color: selected
+                                      ? GarageColors.onAccent
+                                      : context.garageColors.textSecondary,
                                 ),
                               ),
-                              selected: isSelected,
-                              selectedColor: const Color(0xFFF59E0B),
-                              backgroundColor: const Color(
-                                0xFF334155,
-                              ).withValues(alpha: 0.5),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
+                              selected: selected,
+                              selectedColor: context.garageColors.warning,
+                              backgroundColor:
+                                  context.garageColors.surfaceRaised,
                               side: BorderSide.none,
-                              onSelected: (selected) {
-                                if (selected) {
-                                  setState(() => _selectedCategory = category);
-                                }
-                              },
+                              onSelected: _isLoading
+                                  ? null
+                                  : (value) {
+                                      if (value) {
+                                        setState(() {
+                                          _selectedCategory = category;
+                                        });
+                                      }
+                                    },
                             ),
                           );
                         }).toList(),
                       ),
                     ),
-                    const SizedBox(height: 32),
 
-                    // --- 2. اختيار المركبة (من الفايربيس) ---
-                    const Text(
-                      'اختر المركبة',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
+                    _sectionTitle('ui_choose_a_vehicle'.tr(context: context)),
+                    _vehicleSelector(),
+
+                    _sectionTitle('tracking_issue'.tr()),
+
+                    TextFormField(
+                      controller: _issueController,
+                      enabled: !_isLoading,
+                      maxLines: 3,
+                      style: TextStyle(color: context.garageColors.textPrimary),
+                      decoration: _inputDecoration(
+                        'ui_describe_the_issue'.tr(context: context),
+                        Icons.handyman_rounded,
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    StreamBuilder<QuerySnapshot>(
-                      stream: FirebaseFirestore.instance
-                          .collection('users')
-                          .doc(user?.uid)
-                          .collection('vehicles')
-                          .snapshots(),
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return const Center(
-                            child: CircularProgressIndicator(
-                              color: Color(0xFFF59E0B),
-                            ),
-                          );
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'ui_required'.tr(context: context);
                         }
-
-                        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                          return Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF334155).withValues(alpha: 0.4),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.car_crash_rounded,
-                                  color: Colors.white54,
-                                ),
-                                const SizedBox(width: 12),
-                                const Expanded(
-                                  child: Text(
-                                    'لا يوجد مركبات مضافة',
-                                    style: TextStyle(color: Colors.white54),
-                                  ),
-                                ),
-                                TextButton(
-                                  onPressed: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => const MyVehiclesScreen(),
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    'إضافة مركبة',
-                                    style: TextStyle(color: Color(0xFFF59E0B)),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }
-
-                        final vehicles = snapshot.data!.docs;
-                        return DropdownButtonFormField<String>(
-                          initialValue: _selectedVehicle,
-                          dropdownColor: const Color(0xFF1E293B),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
-                          ),
-                          icon: const Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            color: Color(0xFFF59E0B),
-                          ),
-                          decoration: InputDecoration(
-                            prefixIcon: const Icon(
-                              Icons.directions_car_rounded,
-                              color: Color(0xFFF59E0B),
-                              size: 22,
-                            ),
-                            filled: true,
-                            fillColor: const Color(0xFF334155).withValues(alpha: 0.4),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 20,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(20),
-                              borderSide: BorderSide.none,
-                            ),
-                          ),
-                          items: vehicles.map((doc) {
-                            final data = doc.data() as Map<String, dynamic>;
-                            final carName =
-                                '${data['brand']} ${data['model']} (${data['plateNumber']})';
-                            return DropdownMenuItem(
-                              value: carName,
-                              child: Text(carName),
-                            );
-                          }).toList(),
-                          onChanged: (val) =>
-                              setState(() => _selectedVehicle = val),
-                          validator: (val) =>
-                              val == null ? 'يرجى اختيار مركبة' : null,
-                          hint: const Text(
-                            'اضغط لاختيار مركبتك',
-                            style: TextStyle(color: Colors.white38),
-                          ),
-                        );
+                        return null;
                       },
                     ),
-                    const SizedBox(height: 24),
 
-                    // --- 3. حقل التفاصيل ---
-                    const Text(
-                      'تفاصيل العطل',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
+                    _sectionTitle(
+                      'ui_attach_an_issue_photo_optional'.tr(context: context),
                     ),
-                    const SizedBox(height: 12),
-                    _buildModernTextField(
-                      controller: _issueController,
-                      hint: 'يرجى كتابة تفاصيل المشكلة أو الأعراض بدقة...',
-                      icon: Icons.handyman_rounded,
-                      maxLines: 3,
-                    ),
-                    const SizedBox(height: 24),
 
-                    // --- 4. إرفاق صورة (مفعلة) ---
-                    const Text(
-                      'إرفاق صورة للعطل (اختياري)',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    GestureDetector(
-                      onTap: _pickImage,
-                      child: Container(
-                        width: double.infinity,
-                        height: 120,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF334155).withValues(alpha: 0.3),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: _issueImage != null
-                                ? const Color(0xFFF59E0B)
-                                : Colors.white24,
-                            width: 1.5,
-                          ),
-                        ),
-                        child: _issueImage != null
-                            ? ClipRRect(
-                                borderRadius: BorderRadius.circular(18),
-                                child: Image.file(
-                                  _issueImage!,
-                                  fit: BoxFit.cover,
-                                  width: double.infinity,
-                                ),
-                              )
-                            : const Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    Icons.add_a_photo_rounded,
-                                    color: Color(0xFFF59E0B),
-                                    size: 32,
-                                  ),
-                                  SizedBox(height: 8),
-                                  Text(
-                                    'اضغط لإرفاق صورة لضوء الإنذار أو الخراب',
-                                    style: TextStyle(
-                                      color: Colors.white54,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                      ),
-                    ),
-                    const SizedBox(height: 32),
+                    _issueImagePicker(),
 
-                    // --- 5. كرت الاستلام التفاعلي ---
-                    const Text(
-                      'خدمة الاستلام',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    GestureDetector(
-                      onTap: () =>
-                          setState(() => _remotePickup = !_remotePickup),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 300),
-                        curve: Curves.easeInOut,
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: _remotePickup
-                              ? const Color(0xFFF59E0B).withValues(alpha: 0.15)
-                              : const Color(0xFF334155).withValues(alpha: 0.4),
-                          borderRadius: BorderRadius.circular(24),
-                          border: Border.all(
-                            color: _remotePickup
-                                ? const Color(0xFFF59E0B)
-                                : Colors.transparent,
-                            width: 2,
-                          ),
-                        ),
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: _remotePickup
-                                        ? const Color(0xFFF59E0B)
-                                        : const Color(0xFF0F172A),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    Icons.delivery_dining_rounded,
-                                    color: _remotePickup
-                                        ? Colors.white
-                                        : Colors.white54,
-                                    size: 28,
-                                  ),
-                                ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'استلام السيارة من موقعي',
-                                        style: TextStyle(
-                                          color: _remotePickup
-                                              ? const Color(0xFFF59E0B)
-                                              : Colors.white,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 16,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      const Text(
-                                        'سيتوجه المندوب لاستلام سيارتك',
-                                        style: TextStyle(
-                                          color: Colors.white54,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (_remotePickup)
-                                  const Icon(
-                                    Icons.check_circle_rounded,
-                                    color: Color(0xFFF59E0B),
-                                    size: 28,
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 40),
+                    _sectionTitle('tracking_pickup_service'.tr()),
 
-                    // --- 6. الزر المشع (Glowing Button) ---
-                    Container(
+                    _pickupToggle(),
+
+                    // حقول العنوان والصور تظهر هنا
+                    // فقط عند تفعيل الاستلام.
+                    if (_remotePickup) _pickupFields(),
+
+                    const SizedBox(height: 36),
+
+                    SizedBox(
                       width: double.infinity,
                       height: 60,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
-                          begin: Alignment.centerLeft,
-                          end: Alignment.centerRight,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFF59E0B).withValues(alpha: 0.4),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
-                      ),
                       child: ElevatedButton(
+                        onPressed: _isLoading ? null : _submitOrder,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          shadowColor: Colors.transparent,
+                          backgroundColor: context.garageColors.accentFill,
+                          foregroundColor: GarageColors.onAccent,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(20),
                           ),
                         ),
-                        onPressed: _isLoading ? null : _submitOrder,
                         child: _isLoading
-                            ? const CircularProgressIndicator(
-                                color: Colors.white,
+                            ? CircularProgressIndicator(
+                                color: context.garageColors.accent,
                               )
-                            : const Row(
+                            : Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Text(
-                                    'تأكيد وإرسال الطلب',
+                                    'ui_confirm_and_send_order'.tr(
+                                      context: context,
+                                    ),
                                     style: TextStyle(
-                                      fontSize: 18,
+                                      fontSize: 17,
                                       fontWeight: FontWeight.bold,
-                                      color: Colors.white,
                                     ),
                                   ),
                                   SizedBox(width: 12),
-                                  Icon(
-                                    Icons.send_rounded,
-                                    color: Colors.white,
-                                    size: 20,
-                                  ),
+                                  Icon(Icons.send_rounded),
                                 ],
                               ),
                       ),
                     ),
+
                     const SizedBox(height: 20),
                   ],
                 ),
@@ -628,53 +975,6 @@ class _AddOrderScreenState extends State<AddOrderScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  // =========================================
-  // تصميم حقول الإدخال
-  // =========================================
-  Widget _buildModernTextField({
-    required TextEditingController controller,
-    required String hint,
-    required IconData icon,
-    int maxLines = 1,
-  }) {
-    return TextFormField(
-      controller: controller,
-      maxLines: maxLines,
-      style: const TextStyle(color: Colors.white, fontSize: 15),
-      validator: (val) => val == null || val.isEmpty ? 'هذا الحقل مطلوب' : null,
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
-        prefixIcon: Padding(
-          padding: EdgeInsets.only(bottom: maxLines > 1 ? 40.0 : 0),
-          child: Icon(icon, color: const Color(0xFFF59E0B), size: 22),
-        ),
-        filled: true,
-        fillColor: const Color(0xFF334155).withValues(alpha: 0.4),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 20,
-          vertical: 20,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
-          borderSide: const BorderSide(color: Color(0xFFF59E0B), width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
-          borderSide: const BorderSide(color: Colors.redAccent, width: 1.5),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
-          borderSide: const BorderSide(color: Colors.redAccent, width: 2),
-        ),
       ),
     );
   }

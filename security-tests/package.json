@@ -1,0 +1,14 @@
+{
+    "name":  "garagego-security-tests",
+    "private":  true,
+    "scripts":  {
+                    "test":  "cd .. \u0026\u0026 firebase emulators:exec --config firebase.json --project demo-garage-go --only firestore \"node --test security-tests/firestore.test.mjs\"",
+                    "test:e2e":  "cd .. \u0026\u0026 firebase emulators:exec --config firebase.json --project demo-garage-go --only firestore,functions \"node --test security-tests/directory-publisher.e2e.mjs\"",
+                    "test:f3":  "cd .. \u0026\u0026 firebase emulators:exec --config firebase.json --project demo-garage-go --only auth,firestore,functions \"node --test security-tests/inspection.e2e.mjs\""
+                },
+    "dependencies":  {
+                         "@firebase/rules-unit-testing":  "5.0.0",
+                         "firebase":  "12.6.0",
+                         "firebase-tools":  "14.27.0"
+                     }
+}

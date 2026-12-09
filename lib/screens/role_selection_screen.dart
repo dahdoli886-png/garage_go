@@ -1,4 +1,7 @@
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/material.dart';
+import '../theme/garage_theme.dart';
+import '../widgets/app_language.dart';
 import 'customer_welcome_screen.dart';
 import 'workshop_welcome_screen.dart';
 
@@ -8,94 +11,115 @@ class RoleSelectionScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF243141),
+      backgroundColor: context.garageColors.background,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24.0),
-          child: Column(
-            // mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // التعديل صار هون: شلنا المسافات وكبرنا الصورة لتغطي المربع
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(28),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.2),
-                      blurRadius: 20,
-                      offset: const Offset(0, 10),
+        child: Stack(
+          children: [
+            SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24.0),
+              child: Column(
+                // mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // التعديل صار هون: شلنا المسافات وكبرنا الصورة لتغطي المربع
+                  Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(28),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.2),
+                          blurRadius: 20,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(28),
-                  child: Image.asset(
-                    'assets/logo.png',
-                    width: 150, // الحجم الجديد
-                    height: 150, // الحجم الجديد
-                    fit: BoxFit.cover, // بتخلي الصورة تتمدد لتغطي المساحة كاملة
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(28),
+                      child: Image.asset(
+                        'assets/logo.png',
+                        width: 150, // الحجم الجديد
+                        height: 150, // الحجم الجديد
+                        fit: BoxFit
+                            .cover, // بتخلي الصورة تتمدد لتغطي المساحة كاملة
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 32),
-              const Text(
-                'مرحباً بك في GarageGo ',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  letterSpacing: 0.5,
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'المنصة الأولى لصيانة السيارات بشفافية.\nيرجى تحديد نوع الحساب للمتابعة:',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 16,
-                  color: Colors.white,
-                  height: 1.6,
-                ),
-              ),
-              const SizedBox(height: 48),
-              _buildRoleCard(
-                title: 'الاستمرار كعميل',
-                subtitle: 'أبحث عن ورشة موثوقة لصيانة سيارتي',
-                icon: Icons.directions_car_rounded,
-                accentColor: const Color(0xFFF39C12),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const CustomerWelcomeScreen(),
+                  const SizedBox(height: 32),
+                  Text(
+                    'ui_welcome_to_garagego_2'.tr(context: context),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                      color: context.garageColors.textPrimary,
+                      letterSpacing: 0.5,
                     ),
-                  );
-                },
-              ),
-              const SizedBox(height: 24),
-              _buildRoleCard(
-                title: 'الاستمرار كصاحب ورشة',
-                subtitle: 'أرغب باستقبال طلبات الصيانة وإدارة ورشتي',
-                icon: Icons.handyman_rounded,
-                accentColor: const Color(0xFF4FC3F7),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const WorkshopWelcomeScreen(),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'ui_choose_an_account_type_to_continue'.tr(
+                      context: context,
                     ),
-                  );
-                },
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: context.garageColors.textPrimary,
+                      height: 1.6,
+                    ),
+                  ),
+                  const SizedBox(height: 48),
+                  _buildRoleCard(
+                    context,
+                    title: 'ui_continue_as_a_customer'.tr(context: context),
+                    subtitle: 'ui_find_a_workshop_for_your_vehicle'.tr(
+                      context: context,
+                    ),
+                    icon: Icons.directions_car_rounded,
+                    accentColor: context.garageColors.accent,
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const CustomerWelcomeScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 24),
+                  _buildRoleCard(
+                    context,
+                    title: 'ui_continue_as_a_workshop_or_driver'.tr(
+                      context: context,
+                    ),
+                    subtitle: 'ui_sign_in_as_a_workshop_owner_or_driver'.tr(
+                      context: context,
+                    ),
+                    icon: Icons.handyman_rounded,
+                    accentColor: context.garageColors.accent,
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const WorkshopWelcomeScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+            const PositionedDirectional(
+              top: 0,
+              end: 0,
+              child: AppLanguageButton(),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildRoleCard({
+  Widget _buildRoleCard(
+    BuildContext context, {
     required String title,
     required String subtitle,
     required IconData icon,
@@ -104,9 +128,12 @@ class RoleSelectionScreen extends StatelessWidget {
   }) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF2A3A4D),
+        color: context.garageColors.surfaceRaised,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: accentColor.withValues(alpha: 0.5), width: 1.5),
+        border: Border.all(
+          color: accentColor.withValues(alpha: 0.5),
+          width: 1.5,
+        ),
         boxShadow: [
           BoxShadow(
             color: accentColor.withValues(alpha: 0.15),
@@ -139,10 +166,10 @@ class RoleSelectionScreen extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          color: context.garageColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -150,7 +177,9 @@ class RoleSelectionScreen extends StatelessWidget {
                         subtitle,
                         style: TextStyle(
                           fontSize: 13,
-                          color: Colors.white.withValues(alpha: 0.7),
+                          color: context.garageColors.textPrimary.withValues(
+                            alpha: 0.7,
+                          ),
                           height: 1.4,
                         ),
                       ),
@@ -160,7 +189,9 @@ class RoleSelectionScreen extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.05),
+                    color: context.garageColors.textPrimary.withValues(
+                      alpha: 0.05,
+                    ),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(

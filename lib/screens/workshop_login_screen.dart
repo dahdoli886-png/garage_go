@@ -1,9 +1,11 @@
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/material.dart';
+import '../theme/garage_theme.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/auth_service.dart';
 import 'workshop_register_screen.dart';
 import 'password_reset_screen.dart';
-import 'workshop_main_screen.dart';
+import 'auth_wrapper.dart';
 
 class WorkshopLoginScreen extends StatefulWidget {
   const WorkshopLoginScreen({super.key});
@@ -32,23 +34,20 @@ class _WorkshopLoginScreenState extends State<WorkshopLoginScreen> {
   // ─── دالة تسجيل الدخول المربوطة بالـ API ───────────────────────
   Future<void> _handleLogin() async {
     FocusScope.of(context).unfocus(); // إخفاء الكيبورد
-    if (!_formKey.currentState!.validate()) return;
+    if (_isLoading || !_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
 
     try {
-      // 1. محاولة تسجيل الدخول عبر الفايربيس
-      await _authService.signIn(
+      await _authService.signInWorkshopOrDriver(
         email: _emailController.text,
         password: _passwordController.text,
-        expectedRole: 'workshop', // <--- إرسال نوع الحساب المتوقع
       );
 
-      // 2. في حال النجاح، ننتقل للـ AuthWrapper وهو بقرر يودينا للرئيسية
       if (mounted) {
         Navigator.pushAndRemoveUntil(
           context,
-          MaterialPageRoute(builder: (context) => const WorkshopMainScreen()),
+          MaterialPageRoute(builder: (context) => const AuthWrapper()),
           (route) => false,
         );
       }
@@ -57,16 +56,21 @@ class _WorkshopLoginScreenState extends State<WorkshopLoginScreen> {
       if (mounted) {
         String errorMsg = _authService.getErrorMessage(e.code);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(errorMsg), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(errorMsg),
+            backgroundColor: context.garageColors.errorSurface,
+          ),
         );
       }
     } catch (e) {
       // أي خطأ ثاني (مثل مشكلة بالنت)
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('حدث خطأ في الاتصال، حاول مجدداً'),
-            backgroundColor: Colors.red,
+          SnackBar(
+            content: Text(
+              'ui_connection_failed_try_again'.tr(context: context),
+            ),
+            backgroundColor: context.garageColors.errorSurface,
           ),
         );
       }
@@ -78,14 +82,14 @@ class _WorkshopLoginScreenState extends State<WorkshopLoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF243141),
+      backgroundColor: context.garageColors.background,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(
+          icon: Icon(
             Icons.arrow_back_ios_new_rounded,
-            color: Colors.white,
+            color: context.garageColors.textPrimary,
           ),
           onPressed: () => Navigator.pop(context),
         ),
@@ -105,34 +109,34 @@ class _WorkshopLoginScreenState extends State<WorkshopLoginScreen> {
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: const Color(
-                            0xFFF39C12,
-                          ).withValues(alpha: 0.15),
+                          color: context.garageColors.iconSurface,
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.storefront_rounded, // أيقونة الورشة/المتجر
                           size: 40,
-                          color: Color(0xFFF39C12),
+                          color: context.garageColors.accent,
                         ),
                       ),
                       const SizedBox(height: 24),
-                      const Text(
-                        'دخول أصحاب الورش',
+                      Text(
+                        'ui_workshop_and_driver_sign_in'.tr(context: context),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 28,
                           fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          color: context.garageColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 10),
-                      const Text(
-                        'مرحباً بك مجدداً! قم بتسجيل الدخول لإدارة ورشتك ومتابعة الطلبات.',
+                      Text(
+                        'ui_sign_in_with_your_workshop_or_driver_account'.tr(
+                          context: context,
+                        ),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 15,
-                          color: Colors.white70,
+                          color: context.garageColors.textSecondary,
                           height: 1.5,
                         ),
                       ),
@@ -144,7 +148,7 @@ class _WorkshopLoginScreenState extends State<WorkshopLoginScreen> {
                 // حقل البريد الإلكتروني
                 _buildTextField(
                   controller: _emailController,
-                  hintText: 'البريد الإلكتروني للورشة',
+                  hintText: 'ui_account_email'.tr(context: context),
                   icon: Icons.email_outlined,
                   keyboardType: TextInputType.emailAddress,
                 ),
@@ -153,7 +157,7 @@ class _WorkshopLoginScreenState extends State<WorkshopLoginScreen> {
                 // حقل كلمة المرور
                 _buildTextField(
                   controller: _passwordController,
-                  hintText: 'كلمة المرور',
+                  hintText: 'ui_password'.tr(context: context),
                   icon: Icons.lock_outline,
                   isPassword: true,
                 ),
@@ -171,10 +175,10 @@ class _WorkshopLoginScreenState extends State<WorkshopLoginScreen> {
                         ),
                       );
                     },
-                    child: const Text(
-                      'هل نسيت كلمة المرور؟',
+                    child: Text(
+                      'ui_forgot_your_password'.tr(context: context),
                       style: TextStyle(
-                        color: Color(0xFFF39C12),
+                        color: context.garageColors.accent,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -189,23 +193,25 @@ class _WorkshopLoginScreenState extends State<WorkshopLoginScreen> {
                   child: ElevatedButton(
                     onPressed: _isLoading ? null : _handleLogin,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFF39C12),
+                      backgroundColor: context.garageColors.accentFill,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
                       elevation: 5,
-                      shadowColor: const Color(
-                        0xFFF39C12,
-                      ).withValues(alpha: 0.5),
+                      shadowColor: context.garageColors.accent.withValues(
+                        alpha: 0.5,
+                      ),
                     ),
                     child: _isLoading
-                        ? const CircularProgressIndicator(color: Colors.white)
-                        : const Text(
-                            'تسجيل الدخول',
+                        ? CircularProgressIndicator(
+                            color: context.garageColors.accent,
+                          )
+                        : Text(
+                            'ui_sign_in'.tr(context: context),
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: Colors.white,
+                              color: GarageColors.onAccent,
                             ),
                           ),
                   ),
@@ -216,9 +222,12 @@ class _WorkshopLoginScreenState extends State<WorkshopLoginScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Text(
-                      'غير مسجل معنا؟',
-                      style: TextStyle(color: Colors.white70, fontSize: 15),
+                    Text(
+                      'ui_need_a_workshop_account'.tr(context: context),
+                      style: TextStyle(
+                        color: context.garageColors.textSecondary,
+                        fontSize: 15,
+                      ),
                     ),
                     TextButton(
                       onPressed: () {
@@ -230,10 +239,10 @@ class _WorkshopLoginScreenState extends State<WorkshopLoginScreen> {
                           ),
                         );
                       },
-                      child: const Text(
-                        'سجل ورشتك الآن',
+                      child: Text(
+                        'ui_register_your_workshop'.tr(context: context),
                         style: TextStyle(
-                          color: Color(0xFFF39C12),
+                          color: context.garageColors.accent,
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
                         ),
@@ -261,34 +270,38 @@ class _WorkshopLoginScreenState extends State<WorkshopLoginScreen> {
       controller: controller,
       obscureText: isPassword && !_isPasswordVisible,
       keyboardType: keyboardType,
-      style: const TextStyle(color: Colors.white),
-      validator: (val) =>
-          (val == null || val.isEmpty) ? 'هذا الحقل مطلوب' : null,
+      style: TextStyle(color: context.garageColors.textPrimary),
+      validator: (val) => (val == null || val.isEmpty)
+          ? 'ui_required'.tr(context: context)
+          : null,
       decoration: InputDecoration(
         hintText: hintText,
-        hintStyle: const TextStyle(color: Colors.white38),
-        prefixIcon: Icon(icon, color: Colors.white54),
+        hintStyle: TextStyle(color: context.garageColors.textDisabled),
+        prefixIcon: Icon(icon, color: context.garageColors.textSecondary),
         suffixIcon: isPassword
             ? IconButton(
                 icon: Icon(
                   _isPasswordVisible ? Icons.visibility : Icons.visibility_off,
-                  color: Colors.white54,
+                  color: context.garageColors.textSecondary,
                 ),
                 onPressed: () =>
                     setState(() => _isPasswordVisible = !_isPasswordVisible),
               )
             : null,
         filled: true,
-        fillColor: const Color(0xFF2D3E53),
+        fillColor: context.garageColors.surfaceRaised,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFF39C12), width: 1.5),
+          borderSide: BorderSide(
+            color: context.garageColors.accent,
+            width: 1.5,
+          ),
         ),
-        errorStyle: const TextStyle(color: Colors.redAccent),
+        errorStyle: TextStyle(color: context.garageColors.error),
       ),
     );
   }

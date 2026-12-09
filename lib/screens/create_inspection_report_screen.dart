@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart';
+import '../theme/garage_theme.dart';
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 
 import '../models/inspection_item_model.dart';
 import '../services/inspection_service.dart';
@@ -16,52 +17,26 @@ class CreateInspectionReportScreen extends StatefulWidget {
 
 class _CreateInspectionReportScreenState
     extends State<CreateInspectionReportScreen> {
-  static const Color bg = Color(0xFF070D18);
-  static const Color surface = Color(0xFF0D1B2A);
-  static const Color border = Color(0xFF1E3A5F);
-  static const Color orange = Color(0xFFFF6B35);
-  static const Color gold = Color(0xFFF5A623);
-  static const Color textColor = Color(0xFFE8EDF5);
-  static const Color muted = Color(0xFF94A3B8);
-
   final List<InspectionItem> _items = [];
   final _inspectionService = InspectionService();
   bool _isSaving = false;
   bool _isAddingItem = false;
   bool _reportSaved = false;
 
-  String _saveError(Object error) {
-    if (error is StateError) {
-      return switch (error.message) {
-        'Please log in first.' => 'يرجى تسجيل الدخول مجدداً.',
-        'Order not found.' => 'الطلب غير موجود.',
-        'You are not assigned to this order.' => 'هذا الطلب غير تابع لورشتك.',
-        'Order must be in inspecting status.' =>
-          'يجب أن يكون الطلب في حالة جاري الفحص.',
-        'An inspection report already exists for this order.' =>
-          'يوجد تقرير محفوظ لهذا الطلب بالفعل. ارجع لعرضه من شاشة الورشة.',
-        _ => 'تحقق من بيانات القطع وحالات الموافقة ثم حاول مجدداً.',
-      };
-    }
-    if (error is ArgumentError) {
-      return 'أضف قطعة واحدة على الأقل وتحقق من أسماء القطع والأسعار.';
-    }
-    if (error is FirebaseException && error.code == 'permission-denied') {
-      return 'لا تملك صلاحية حفظ التقرير. راجع صلاحيات Firestore.';
-    }
-    return 'تعذر حفظ التقرير. تحقق من الاتصال وحاول مجدداً.';
-  }
+  String _saveError(Object error) => context.tr(
+    error is InspectionActionException
+        ? error.messageKey
+        : 'f3_connection_error',
+  );
 
   Future<void> _saveReport() async {
     if (_isSaving || _reportSaved || _isAddingItem) {
       return;
     }
-    if (_items.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('أضف قطعة واحدة على الأقل قبل حفظ التقرير.'),
-        ),
-      );
+    if (_items.isEmpty || _items.length > InspectionService.maximumItems) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.tr('f3_item_limit'))));
       return;
     }
     FocusScope.of(context).unfocus();
@@ -78,7 +53,11 @@ class _CreateInspectionReportScreenState
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
       messenger.showSnackBar(
-        const SnackBar(content: Text('تم حفظ التقرير وإرساله للزبون بنجاح.')),
+        SnackBar(
+          content: Text(
+            'ui_inspection_report_sent_to_the_customer'.tr(context: context),
+          ),
+        ),
       );
     } catch (error) {
       if (mounted) {
@@ -99,16 +78,22 @@ class _CreateInspectionReportScreenState
   String _conditionLabel(PartCondition condition) {
     switch (condition) {
       case PartCondition.red:
-        return '🔴 خطيرة - تحتاج إصلاح عاجل';
+        return 'workshop_history_condition_red'.tr(context: context);
       case PartCondition.orange:
-        return '🟠 مستهلكة - يُنصح بتغييرها';
+        return 'workshop_history_condition_orange'.tr(context: context);
       case PartCondition.green:
-        return '🟢 سليمة - لا تحتاج إصلاح';
+        return 'ui_good_condition_no_repair_needed'.tr(context: context);
     }
   }
 
   Future<void> _addItem() async {
     if (_isSaving || _isAddingItem || _reportSaved) {
+      return;
+    }
+    if (_items.length >= InspectionService.maximumItems) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.tr('f3_item_limit'))));
       return;
     }
     _isAddingItem = true;
@@ -129,11 +114,11 @@ class _CreateInspectionReportScreenState
   Color _conditionColor(PartCondition condition) {
     switch (condition) {
       case PartCondition.red:
-        return const Color(0xFFEF4444);
+        return context.garageColors.error;
       case PartCondition.orange:
-        return const Color(0xFFF59E0B);
+        return context.garageColors.warning;
       case PartCondition.green:
-        return const Color(0xFF10B981);
+        return context.garageColors.successStrong;
     }
   }
 
@@ -144,7 +129,7 @@ class _CreateInspectionReportScreenState
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: surface,
+        color: context.garageColors.surface,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: color.withValues(alpha: 0.5)),
       ),
@@ -156,8 +141,8 @@ class _CreateInspectionReportScreenState
               Expanded(
                 child: Text(
                   item.name,
-                  style: const TextStyle(
-                    color: textColor,
+                  style: TextStyle(
+                    color: context.garageColors.textPrimary,
                     fontSize: 17,
                     fontWeight: FontWeight.bold,
                   ),
@@ -167,14 +152,20 @@ class _CreateInspectionReportScreenState
                 onPressed: () {
                   setState(() => _items.remove(item));
                 },
-                icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                icon: Icon(
+                  Icons.delete_outline,
+                  color: context.garageColors.error,
+                ),
               ),
             ],
           ),
           Text(_conditionLabel(item.condition), style: TextStyle(color: color)),
           if (item.notes.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text(item.notes, style: const TextStyle(color: muted)),
+            Text(
+              item.notes,
+              style: TextStyle(color: context.garageColors.textSecondary),
+            ),
           ],
           if (item.imageUrl != null) ...[
             const SizedBox(height: 10),
@@ -183,25 +174,37 @@ class _CreateInspectionReportScreenState
               height: 120,
               width: double.infinity,
               fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => const Text(
-                'تعذّر عرض الصورة',
-                style: TextStyle(color: muted),
+              errorBuilder: (_, _, _) => Text(
+                'ui_could_not_display_the_image'.tr(context: context),
+                style: TextStyle(color: context.garageColors.textSecondary),
               ),
             ),
           ],
           const SizedBox(height: 12),
           Text(
-            'سعر القطعة: ${item.partPrice.toStringAsFixed(2)} د.أ',
-            style: const TextStyle(color: muted),
+            context.tr(
+              'workshop_history_part_price',
+              args: [item.partPrice.toStringAsFixed(2)],
+            ),
+            style: TextStyle(color: context.garageColors.textSecondary),
           ),
           Text(
-            'أجرة العمل: ${item.laborCost.toStringAsFixed(2)} د.أ',
-            style: const TextStyle(color: muted),
+            context.tr(
+              'workshop_history_labor',
+              args: [item.laborCost.toStringAsFixed(2)],
+            ),
+            style: TextStyle(color: context.garageColors.textSecondary),
           ),
           const SizedBox(height: 8),
           Text(
-            'المجموع: ${item.totalCost.toStringAsFixed(2)} د.أ',
-            style: const TextStyle(color: gold, fontWeight: FontWeight.bold),
+            context.tr(
+              'workshop_history_item_total',
+              args: [item.totalCost.toStringAsFixed(2)],
+            ),
+            style: TextStyle(
+              color: context.garageColors.accent,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ],
       ),
@@ -211,17 +214,17 @@ class _CreateInspectionReportScreenState
   @override
   Widget build(BuildContext context) {
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: Directionality.of(context),
       child: PopScope(
         canPop: !_isSaving,
         child: AbsorbPointer(
           absorbing: _isSaving,
           child: Scaffold(
-            backgroundColor: bg,
+            backgroundColor: context.garageColors.background,
             appBar: AppBar(
-              backgroundColor: surface,
-              foregroundColor: textColor,
-              title: const Text('تقرير فحص السيارة'),
+              backgroundColor: context.garageColors.surface,
+              foregroundColor: context.garageColors.textPrimary,
+              title: Text('ui_vehicle_inspection_report'.tr(context: context)),
             ),
             body: Column(
               children: [
@@ -230,26 +233,33 @@ class _CreateInspectionReportScreenState
                     padding: const EdgeInsets.all(16),
                     children: [
                       Text(
-                        'رقم الطلب: ${widget.orderId}',
-                        style: const TextStyle(color: muted),
+                        context.tr(
+                          'workshop_history_order_id',
+                          args: [widget.orderId],
+                        ),
+                        style: TextStyle(
+                          color: context.garageColors.textSecondary,
+                        ),
                       ),
                       const SizedBox(height: 16),
-                      const Text(
-                        'قطع السيارة',
+                      Text(
+                        'ui_inspected_parts'.tr(context: context),
                         style: TextStyle(
-                          color: textColor,
+                          color: context.garageColors.textPrimary,
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       const SizedBox(height: 12),
                       if (_items.isEmpty)
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.symmetric(vertical: 40),
                           child: Center(
                             child: Text(
-                              'لم تتم إضافة أي قطع بعد',
-                              style: TextStyle(color: muted),
+                              'ui_no_parts_added_yet'.tr(context: context),
+                              style: TextStyle(
+                                color: context.garageColors.textSecondary,
+                              ),
                             ),
                           ),
                         ),
@@ -257,10 +267,10 @@ class _CreateInspectionReportScreenState
                       OutlinedButton.icon(
                         onPressed: _addItem,
                         icon: const Icon(Icons.add),
-                        label: const Text('إضافة قطعة'),
+                        label: Text('ui_add_part'.tr(context: context)),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: orange,
-                          side: const BorderSide(color: orange),
+                          foregroundColor: context.garageColors.accent,
+                          side: BorderSide(color: context.garageColors.accent),
                           padding: const EdgeInsets.all(14),
                         ),
                       ),
@@ -269,9 +279,11 @@ class _CreateInspectionReportScreenState
                 ),
                 Container(
                   padding: const EdgeInsets.all(20),
-                  decoration: const BoxDecoration(
-                    color: surface,
-                    border: Border(top: BorderSide(color: border)),
+                  decoration: BoxDecoration(
+                    color: context.garageColors.surface,
+                    border: Border(
+                      top: BorderSide(color: context.garageColors.border),
+                    ),
                   ),
                   child: SafeArea(
                     top: false,
@@ -281,14 +293,19 @@ class _CreateInspectionReportScreenState
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text(
-                              'التكلفة التقديرية',
-                              style: TextStyle(color: textColor),
+                            Text(
+                              'ui_estimated_cost'.tr(context: context),
+                              style: TextStyle(
+                                color: context.garageColors.textPrimary,
+                              ),
                             ),
                             Text(
-                              '${_estimatedTotal.toStringAsFixed(2)} د.أ',
-                              style: const TextStyle(
-                                color: gold,
+                              context.tr(
+                                'ui_amount_jod',
+                                args: [_estimatedTotal.toStringAsFixed(2)],
+                              ),
+                              style: TextStyle(
+                                color: context.garageColors.accent,
                                 fontSize: 22,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -301,12 +318,12 @@ class _CreateInspectionReportScreenState
                           child: ElevatedButton(
                             onPressed: _isSaving ? null : _saveReport,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: orange,
-                              foregroundColor: Colors.white,
+                              backgroundColor: context.garageColors.accentFill,
+                              foregroundColor: GarageColors.onAccent,
                               padding: const EdgeInsets.all(16),
                             ),
                             child: _isSaving
-                                ? const Row(
+                                ? Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
                                       SizedBox(
@@ -314,14 +331,21 @@ class _CreateInspectionReportScreenState
                                         height: 20,
                                         child: CircularProgressIndicator(
                                           strokeWidth: 2,
-                                          color: Colors.white,
+                                          color:
+                                              context.garageColors.textPrimary,
                                         ),
                                       ),
                                       SizedBox(width: 10),
-                                      Text('جارٍ حفظ التقرير...'),
+                                      Text(
+                                        'ui_saving_report'.tr(context: context),
+                                      ),
                                     ],
                                   )
-                                : const Text('💾 حفظ وإرسال التقرير للزبون'),
+                                : Text(
+                                    'ui_save_and_send_report'.tr(
+                                      context: context,
+                                    ),
+                                  ),
                           ),
                         ),
                       ],
@@ -345,13 +369,6 @@ class _InspectionItemDialog extends StatefulWidget {
 }
 
 class _InspectionItemDialogState extends State<_InspectionItemDialog> {
-  static const bg = _CreateInspectionReportScreenState.bg;
-  static const surface = _CreateInspectionReportScreenState.surface;
-  static const border = _CreateInspectionReportScreenState.border;
-  static const orange = _CreateInspectionReportScreenState.orange;
-  static const textColor = _CreateInspectionReportScreenState.textColor;
-  static const muted = _CreateInspectionReportScreenState.muted;
-
   final nameController = TextEditingController();
   final notesController = TextEditingController();
   final imageController = TextEditingController();
@@ -373,29 +390,39 @@ class _InspectionItemDialogState extends State<_InspectionItemDialog> {
   String _conditionLabel(PartCondition condition) {
     switch (condition) {
       case PartCondition.red:
-        return '🔴 خطيرة - تحتاج إصلاح عاجل';
+        return 'workshop_history_condition_red'.tr(context: context);
       case PartCondition.orange:
-        return '🟠 مستهلكة - يُنصح بتغييرها';
+        return 'workshop_history_condition_orange'.tr(context: context);
       case PartCondition.green:
-        return '🟢 سليمة - لا تحتاج إصلاح';
+        return 'ui_good_condition_no_repair_needed'.tr(context: context);
     }
   }
 
   InputDecoration _decoration(String label) {
     return InputDecoration(
       labelText: label,
-      labelStyle: const TextStyle(color: muted),
+      labelStyle: TextStyle(color: context.garageColors.textSecondary),
       filled: true,
-      fillColor: bg,
+      fillColor: context.garageColors.surfaceRaised,
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: border),
+        borderSide: BorderSide(color: context.garageColors.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: orange),
+        borderSide: BorderSide(color: context.garageColors.accent),
       ),
     );
+  }
+
+  bool _validImage(String value) {
+    if (value.isEmpty) return true;
+    final uri = Uri.tryParse(value);
+    return value.length <= 2048 &&
+        uri != null &&
+        uri.scheme == 'https' &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
   }
 
   Widget _field(
@@ -410,7 +437,7 @@ class _InspectionItemDialogState extends State<_InspectionItemDialog> {
       keyboardType: numeric
           ? const TextInputType.numberWithOptions(decimal: true)
           : TextInputType.text,
-      style: const TextStyle(color: textColor),
+      style: TextStyle(color: context.garageColors.textPrimary),
       decoration: _decoration(label),
     );
   }
@@ -418,21 +445,26 @@ class _InspectionItemDialogState extends State<_InspectionItemDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: surface,
-      title: const Text('إضافة قطعة للفحص', style: TextStyle(color: textColor)),
+      backgroundColor: context.garageColors.surface,
+      title: Text(
+        'ui_add_an_inspection_part'.tr(context: context),
+        style: TextStyle(color: context.garageColors.textPrimary),
+      ),
       content: SizedBox(
         width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _field(nameController, 'اسم القطعة'),
+              _field(nameController, 'ui_part_name'.tr(context: context)),
               const SizedBox(height: 12),
               DropdownButtonFormField<PartCondition>(
                 initialValue: condition,
-                dropdownColor: surface,
-                style: const TextStyle(color: textColor),
-                decoration: _decoration('حالة القطعة'),
+                dropdownColor: context.garageColors.surface,
+                style: TextStyle(color: context.garageColors.textPrimary),
+                decoration: _decoration(
+                  'ui_part_condition'.tr(context: context),
+                ),
                 items: PartCondition.values.map((value) {
                   return DropdownMenuItem(
                     value: value,
@@ -446,18 +478,35 @@ class _InspectionItemDialogState extends State<_InspectionItemDialog> {
                 },
               ),
               const SizedBox(height: 12),
-              _field(notesController, 'ملاحظات الفني', maxLines: 3),
+              _field(
+                notesController,
+                'ui_technician_notes'.tr(context: context),
+                maxLines: 3,
+              ),
               const SizedBox(height: 12),
-              _field(imageController, 'رابط الصورة (اختياري للتجربة)'),
+              _field(
+                imageController,
+                'ui_image_link_optional'.tr(context: context),
+              ),
               const SizedBox(height: 12),
               if (condition != PartCondition.green) ...[
-                _field(priceController, 'سعر القطعة', numeric: true),
+                _field(
+                  priceController,
+                  'ui_part_price'.tr(context: context),
+                  numeric: true,
+                ),
                 const SizedBox(height: 12),
-                _field(laborController, 'أجرة العمل', numeric: true),
+                _field(
+                  laborController,
+                  'ui_labor_charge'.tr(context: context),
+                  numeric: true,
+                ),
               ] else
-                const Text(
-                  'القطعة السليمة لا تُضاف لها تكلفة إصلاح.',
-                  style: TextStyle(color: muted),
+                Text(
+                  'ui_parts_in_good_condition_carry_no_repair_char'.tr(
+                    context: context,
+                  ),
+                  style: TextStyle(color: context.garageColors.textSecondary),
                 ),
             ],
           ),
@@ -466,12 +515,12 @@ class _InspectionItemDialogState extends State<_InspectionItemDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('إلغاء'),
+          child: Text('ui_cancel'.tr(context: context)),
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: orange,
-            foregroundColor: Colors.white,
+            backgroundColor: context.garageColors.accentFill,
+            foregroundColor: GarageColors.onAccent,
           ),
           onPressed: () {
             final name = nameController.text.trim();
@@ -488,11 +537,14 @@ class _InspectionItemDialogState extends State<_InspectionItemDialog> {
                 !price.isFinite ||
                 !labor.isFinite ||
                 price < 0 ||
-                labor < 0) {
+                price > 1000000000000 ||
+                labor < 0 ||
+                labor > 1000000000000 ||
+                name.length > 200 ||
+                notesController.text.trim().length > 4000 ||
+                !_validImage(imageController.text.trim())) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('أدخل اسم القطعة وأسعاراً صحيحة غير سالبة'),
-                ),
+                SnackBar(content: Text(context.tr('f3_invalid_item'))),
               );
               return;
             }
@@ -515,7 +567,7 @@ class _InspectionItemDialogState extends State<_InspectionItemDialog> {
             FocusScope.of(context).unfocus();
             Navigator.pop(context, newItem);
           },
-          child: const Text('إضافة'),
+          child: Text('ui_add'.tr(context: context)),
         ),
       ],
     );

@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:easy_localization/easy_localization.dart';
+import '../theme/garage_theme.dart';
+import '../models/firestore_values.dart';
+import '../widgets/async_edit_sheet.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -12,25 +16,72 @@ class MyVehiclesScreen extends StatefulWidget {
 class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
   final User? user = FirebaseAuth.instance.currentUser;
 
-  // دالة لإظهار نافذة إضافة سيارة جديدة
-  void _showAddVehicleDialog() {
-    final formKey = GlobalKey<FormState>();
-    final brandController = TextEditingController();
-    final modelController = TextEditingController();
-    final yearController = TextEditingController();
-    final plateController = TextEditingController();
-    bool isSaving = false;
+  bool _vehicleEditorOpen = false;
+  bool _vehicleSaving = false;
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF2D3E53),
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
-      ),
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
+  Future<void> _showVehicleDialog({
+    QueryDocumentSnapshot<Map<String, dynamic>>? vehicle,
+  }) async {
+    final uid = user?.uid;
+    if (uid == null || _vehicleEditorOpen || _vehicleSaving) return;
+    final formKey = GlobalKey<FormState>();
+    final data = vehicle?.data();
+    final year = data?['year'];
+    _vehicleEditorOpen = true;
+    try {
+      await showModalBottomSheet(
+        context: context,
+        backgroundColor: context.garageColors.surface,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+        ),
+        builder: (_) => AsyncEditSheet(
+          initialValues: [
+            firestoreString(data?['brand']) ?? '',
+            firestoreString(data?['model']) ?? '',
+            year is int ? year.toString() : firestoreString(year) ?? '',
+            firestoreString(data?['plateNumber']) ?? '',
+          ],
+          successMessage: context.tr(
+            vehicle == null ? 'vehicle_added' : 'vehicle_updated',
+          ),
+          failureMessage: context.tr('vehicle_save_failed'),
+          onSave: (values) async {
+            _vehicleSaving = true;
+            try {
+              if (FirebaseAuth.instance.currentUser?.uid != uid) {
+                throw StateError('Session changed.');
+              }
+              final vehicles = FirebaseFirestore.instance
+                  .collection('users')
+                  .doc(uid)
+                  .collection('vehicles');
+              final fields = {
+                'brand': values[0],
+                'model': values[1],
+                'year': values[2],
+                'plateNumber': values[3],
+              };
+              if (vehicle == null) {
+                await vehicles.add({
+                  ...fields,
+                  'createdAt': FieldValue.serverTimestamp(),
+                });
+              } else {
+                await vehicles.doc(vehicle.id).update(fields);
+              }
+            } finally {
+              _vehicleSaving = false;
+            }
+          },
+          builder: (context, controllers, submit, isSaving) {
+            final [
+              brandController,
+              modelController,
+              yearController,
+              plateController,
+            ] = controllers;
             return Padding(
               padding: EdgeInsets.only(
                 bottom: MediaQuery.of(context).viewInsets.bottom,
@@ -38,174 +89,150 @@ class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
                 right: 24,
                 top: 24,
               ),
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'إضافة مركبة جديدة',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
+              child: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        context.tr(
+                          vehicle == null
+                              ? 'vehicle_add_title'
+                              : 'vehicle_edit',
+                        ),
+                        style: TextStyle(
+                          color: context.garageColors.textPrimary,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 24),
+                      const SizedBox(height: 24),
 
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildTextField(
-                            controller: brandController,
-                            label: 'الشركة (مثل: تويوتا)',
-                            icon: Icons.directions_car_rounded,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildTextField(
+                              controller: brandController,
+                              label: context.tr('vehicle_brand'),
+                              maxLength: 150,
+                              icon: Icons.directions_car_rounded,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: _buildTextField(
-                            controller: modelController,
-                            label: 'الموديل (مثل: كامري)',
-                            icon: Icons.car_repair_rounded,
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: _buildTextField(
+                              controller: modelController,
+                              label: context.tr('vehicle_model'),
+                              maxLength: 150,
+                              icon: Icons.car_repair_rounded,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildTextField(
-                            controller: yearController,
-                            label: 'سنة الصنع',
-                            icon: Icons.calendar_today_rounded,
-                            isNumber: true,
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildTextField(
+                              controller: yearController,
+                              label: context.tr('vehicle_year'),
+                              maxLength: 4,
+                              icon: Icons.calendar_today_rounded,
+                              isNumber: true,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: _buildTextField(
-                            controller: plateController,
-                            label: 'رقم اللوحة',
-                            icon: Icons.pin_rounded,
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: _buildTextField(
+                              controller: plateController,
+                              label: context.tr('vehicle_plate'),
+                              maxLength: 60,
+                              icon: Icons.pin_rounded,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 30),
+                        ],
+                      ),
+                      const SizedBox(height: 30),
 
-                    SizedBox(
-                      width: double.infinity,
-                      height: 50,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFF39C12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(15),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 50,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: context.garageColors.accentFill,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(15),
+                            ),
                           ),
-                        ),
-                        onPressed: isSaving
-                            ? null
-                            : () async {
-                                if (formKey.currentState!.validate()) {
-                                  setModalState(() => isSaving = true);
-                                  try {
-                                    await FirebaseFirestore.instance
-                                        .collection('users')
-                                        .doc(user!.uid)
-                                        .collection('vehicles')
-                                        .add({
-                                          'brand': brandController.text.trim(),
-                                          'model': modelController.text.trim(),
-                                          'year': yearController.text.trim(),
-                                          'plateNumber': plateController.text
-                                              .trim(),
-                                          'createdAt':
-                                              FieldValue.serverTimestamp(),
-                                        });
-
-                                    if (mounted) {
-                                      Navigator.pop(context);
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'تم إضافة المركبة بنجاح ✅',
-                                          ),
-                                          backgroundColor: Colors.green,
-                                        ),
-                                      );
-                                    }
-                                  } catch (e) {
-                                    if (mounted) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(
-                                          content: Text('خطأ: $e'),
-                                          backgroundColor: Colors.redAccent,
-                                        ),
-                                      );
-                                    }
-                                  } finally {
-                                    setModalState(() => isSaving = false);
+                          onPressed: isSaving
+                              ? null
+                              : () {
+                                  if (formKey.currentState?.validate() ==
+                                      true) {
+                                    submit();
                                   }
-                                }
-                              },
-                        child: isSaving
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
+                                },
+                          child: isSaving
+                              ? SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    color: context.garageColors.accent,
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Text(
+                                  context.tr('vehicle_save'),
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
-                              )
-                            : const Text(
-                                'حفظ المركبة',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
+                      const SizedBox(height: 24),
+                    ],
+                  ),
                 ),
               ),
             );
           },
-        );
-      },
-    );
+        ),
+      );
+    } finally {
+      _vehicleEditorOpen = false;
+    }
   }
 
   // دالة لحذف سيارة
   Future<void> _deleteVehicle(String vehicleId) async {
+    final uid = user?.uid;
+    if (uid == null || FirebaseAuth.instance.currentUser?.uid != uid) return;
     try {
       await FirebaseFirestore.instance
           .collection('users')
-          .doc(user!.uid)
+          .doc(uid)
           .collection('vehicles')
           .doc(vehicleId)
           .delete();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم حذف المركبة'),
-            backgroundColor: Colors.redAccent,
+          SnackBar(
+            content: Text('ui_vehicle_deleted'.tr(context: context)),
+            backgroundColor: context.garageColors.errorSurface,
           ),
         );
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('خطأ: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'ui_could_not_delete_the_vehicle_try_again'.tr(context: context),
+            ),
+          ),
+        );
       }
     }
   }
@@ -213,11 +240,14 @@ class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF243141),
+      backgroundColor: context.garageColors.background,
       appBar: AppBar(
-        title: const Text(
-          'مركباتي',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        title: Text(
+          'ui_my_vehicles'.tr(context: context),
+          style: TextStyle(
+            color: context.garageColors.textPrimary,
+            fontWeight: FontWeight.bold,
+          ),
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -225,15 +255,15 @@ class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
         // 🚀 زر الرجوع الذكي: يفحص إذا في شاشة سابقة للرجوع إليها
         leading: ModalRoute.of(context)?.canPop == true
             ? IconButton(
-                icon: const Icon(
+                icon: Icon(
                   Icons.arrow_back_ios_new_rounded,
-                  color: Colors.white,
+                  color: context.garageColors.textPrimary,
                 ),
                 onPressed: () => Navigator.pop(context),
               )
             : null, // إذا كانت من الشريط السفلي، لا تظهر الزر
       ),
-      body: StreamBuilder<QuerySnapshot>(
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
             .collection('users')
             .doc(user?.uid)
@@ -242,11 +272,22 @@ class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
             .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(color: Color(0xFFF39C12)),
+            return Center(
+              child: CircularProgressIndicator(
+                color: context.garageColors.accent,
+              ),
             );
           }
 
+          if (snapshot.hasError) {
+            return Center(
+              child: Text(
+                'ui_could_not_load_your_vehicles_check_your_conn'.tr(
+                  context: context,
+                ),
+              ),
+            );
+          }
           if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
             return Center(
               child: Column(
@@ -255,42 +296,46 @@ class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
                   Container(
                     padding: const EdgeInsets.all(30),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF2D3E53).withValues(alpha: 0.5),
+                      color: context.garageColors.surface.withValues(
+                        alpha: 0.5,
+                      ),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.directions_car_rounded,
                       size: 80,
-                      color: Colors.white24,
+                      color: context.garageColors.outline,
                     ),
                   ),
                   const SizedBox(height: 24),
-                  const Text(
-                    'لا يوجد مركبات مضافة',
+                  Text(
+                    'ui_no_vehicles_added_yet'.tr(context: context),
                     style: TextStyle(
-                      color: Colors.white,
+                      color: context.garageColors.textPrimary,
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'أضف سيارتك الآن لتسهيل طلب الصيانة',
-                    style: TextStyle(color: Colors.white54, fontSize: 14),
+                  Text(
+                    'ui_add_a_vehicle_to_request_maintenance'.tr(
+                      context: context,
+                    ),
+                    style: TextStyle(
+                      color: context.garageColors.textSecondary,
+                      fontSize: 14,
+                    ),
                   ),
                   const SizedBox(height: 30),
                   ElevatedButton.icon(
-                    onPressed: _showAddVehicleDialog,
-                    icon: const Icon(Icons.add, color: Colors.white),
-                    label: const Text(
-                      'إضافة مركبة',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    onPressed: _showVehicleDialog,
+                    icon: const Icon(Icons.add),
+                    label: Text(
+                      'ui_add_vehicle'.tr(context: context),
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFF39C12),
+                      backgroundColor: context.garageColors.accentFill,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 30,
                         vertical: 12,
@@ -311,29 +356,28 @@ class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
             padding: const EdgeInsets.all(20),
             itemCount: vehicles.length,
             itemBuilder: (context, index) {
-              final vehicleData =
-                  vehicles[index].data() as Map<String, dynamic>;
+              final vehicleData = vehicles[index].data();
               final vehicleId = vehicles[index].id;
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 16),
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF2D3E53),
+                  color: context.garageColors.surface,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Colors.white10),
+                  border: Border.all(color: context.garageColors.border),
                 ),
                 child: Row(
                   children: [
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF39C12).withValues(alpha: 0.15),
+                        color: context.garageColors.iconSurface,
                         borderRadius: BorderRadius.circular(15),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.directions_car_rounded,
-                        color: Color(0xFFF39C12),
+                        color: context.garageColors.accent,
                         size: 30,
                       ),
                     ),
@@ -344,8 +388,8 @@ class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
                         children: [
                           Text(
                             '${vehicleData['brand']} ${vehicleData['model']}',
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: context.garageColors.textPrimary,
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
                             ),
@@ -353,31 +397,40 @@ class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
                           const SizedBox(height: 4),
                           Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.calendar_today_rounded,
-                                color: Colors.white54,
+                                color: context.garageColors.textSecondary,
                                 size: 14,
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                vehicleData['year'] ?? '',
-                                style: const TextStyle(
-                                  color: Colors.white54,
+                                (vehicleData['year'] is int
+                                        ? vehicleData['year'].toString()
+                                        : firestoreString(
+                                            vehicleData['year'],
+                                          )) ??
+                                    '',
+                                style: TextStyle(
+                                  color: context.garageColors.textSecondary,
                                   fontSize: 13,
                                 ),
                               ),
                               const SizedBox(width: 16),
-                              const Icon(
+                              Icon(
                                 Icons.pin_rounded,
-                                color: Colors.white54,
+                                color: context.garageColors.textSecondary,
                                 size: 14,
                               ),
                               const SizedBox(width: 4),
-                              Text(
-                                vehicleData['plateNumber'] ?? '',
-                                style: const TextStyle(
-                                  color: Colors.white54,
-                                  fontSize: 13,
+                              Flexible(
+                                child: Text(
+                                  firestoreString(vehicleData['plateNumber']) ??
+                                      '',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: context.garageColors.textSecondary,
+                                    fontSize: 13,
+                                  ),
                                 ),
                               ),
                             ],
@@ -386,9 +439,18 @@ class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(
+                      tooltip: context.tr('vehicle_edit'),
+                      icon: Icon(
+                        Icons.edit_outlined,
+                        color: context.garageColors.textSecondary,
+                      ),
+                      onPressed: () =>
+                          _showVehicleDialog(vehicle: vehicles[index]),
+                    ),
+                    IconButton(
+                      icon: Icon(
                         Icons.delete_outline_rounded,
-                        color: Colors.redAccent,
+                        color: context.garageColors.error,
                       ),
                       onPressed: () => _deleteVehicle(vehicleId),
                     ),
@@ -399,7 +461,7 @@ class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
           );
         },
       ),
-      floatingActionButton: StreamBuilder<QuerySnapshot>(
+      floatingActionButton: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
             .collection('users')
             .doc(user?.uid)
@@ -408,11 +470,11 @@ class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
         builder: (context, snapshot) {
           if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
             return FloatingActionButton(
-              backgroundColor: const Color(0xFFF39C12),
-              onPressed: _showAddVehicleDialog,
+              backgroundColor: context.garageColors.accentFill,
+              onPressed: _showVehicleDialog,
               child: const Icon(
                 Icons.add_rounded,
-                color: Colors.white,
+                color: GarageColors.onAccent,
                 size: 30,
               ),
             );
@@ -427,26 +489,47 @@ class _MyVehiclesScreenState extends State<MyVehiclesScreen> {
     required TextEditingController controller,
     required String label,
     required IconData icon,
+    required int maxLength,
     bool isNumber = false,
   }) {
     return TextFormField(
       controller: controller,
       keyboardType: isNumber ? TextInputType.number : TextInputType.text,
-      style: const TextStyle(color: Colors.white),
-      validator: (val) => val!.isEmpty ? 'مطلوب' : null,
+      style: TextStyle(color: context.garageColors.textPrimary),
+      validator: (value) {
+        final text = value?.trim() ?? '';
+        if (text.isEmpty) return context.tr('vehicle_required');
+        if (isNumber && !RegExp(r'^[0-9٠-٩۰-۹]{4}$').hasMatch(text)) {
+          return context.tr('vehicle_invalid_year');
+        }
+        if (text.runes.length > maxLength) {
+          return context.tr('vehicle_too_long', args: [maxLength.toString()]);
+        }
+        return null;
+      },
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: const TextStyle(color: Colors.white54, fontSize: 13),
-        prefixIcon: Icon(icon, color: Colors.white54, size: 20),
+        labelStyle: TextStyle(
+          color: context.garageColors.textSecondary,
+          fontSize: 13,
+        ),
+        prefixIcon: Icon(
+          icon,
+          color: context.garageColors.textSecondary,
+          size: 20,
+        ),
         filled: true,
-        fillColor: const Color(0xFF243141),
+        fillColor: context.garageColors.surfaceRaised,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: Color(0xFFF39C12), width: 1.5),
+          borderSide: BorderSide(
+            color: context.garageColors.accent,
+            width: 1.5,
+          ),
         ),
         contentPadding: const EdgeInsets.symmetric(vertical: 12),
       ),

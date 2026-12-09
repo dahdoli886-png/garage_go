@@ -22,7 +22,7 @@ dependencies:
 
   # State Management
   provider: ^6.1.2
-  firebase_storage: ^12.4.10
+  shared_preferences: ^2.5.5
   image_picker: ^1.2.2
   http: ^1.6.0
 
