@@ -66,7 +66,8 @@ class AuthService {
           throw FirebaseAuthException(code: 'user-not-found');
         }
         final role = await _getVerifiedRole(user);
-        if (!allowedRoles.contains(role)) {
+        // The admin signs in from either login screen.
+        if (role != 'admin' && !allowedRoles.contains(role)) {
           throw FirebaseAuthException(code: 'wrong-role');
         }
       } catch (_) {
@@ -98,6 +99,9 @@ class AuthService {
         .collection('users')
         .doc(user.uid)
         .get(const GetOptions(source: Source.server));
+    if (profile.data()?['isBlocked'] == true) {
+      throw FirebaseAuthException(code: 'account-blocked');
+    }
     final role = profile.data()?['role'];
     if (role is! String || role.isEmpty) {
       throw FirebaseAuthException(code: 'invalid-user-profile');
@@ -332,6 +336,7 @@ class AuthService {
     'invalid-user-profile' => 'auth_error_invalid_user_profile'.tr(),
     'sign-in-in-progress' => 'auth_error_sign_in_in_progress'.tr(),
     'wrong-role' => 'auth_error_wrong_role'.tr(),
+    'account-blocked' => 'auth_error_account_blocked'.tr(),
     'cloudinary-upload-failed' => 'auth_error_cloudinary_upload_failed'.tr(),
     'invalid-email' => 'auth_error_invalid_email'.tr(),
     'network-request-failed' => 'auth_error_network_request_failed'.tr(),
