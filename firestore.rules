@@ -12,9 +12,12 @@ service cloud.firestore {
     function review(id) { return /databases/$(db)/documents/serviceReviews/$(id); }
     function star(shop, id) { return /databases/$(db)/documents/workshopRatings/$(shop)/stars/$(id); }
     function profile(id) { return get(user(id)).data; }
-    function role(name) { return verified() && profile(uid()).role == name; }
+    function notBlocked(id) { return profile(id).get('isBlocked', false) != true; }
+    function role(name) { return verified() && profile(uid()).role == name && notBlocked(uid()); }
+    function admin() { return role('admin'); }
     function approved(id) {
-      return profile(id).role == 'workshop' && profile(id).get('status', '') == 'approved';
+      return profile(id).role == 'workshop' && profile(id).get('status', '') == 'approved'
+        && notBlocked(id);
     }
     function workshop() { return verified() && approved(uid()); }
     function customerOf(o) { return role('customer') && o.customerId == uid(); }
@@ -63,13 +66,25 @@ service cloud.firestore {
     function driverFor(d, shop) { return d.role == 'driver' && d.workshopId == shop; }
     function assignedDriverTask(id, d) {
       return owns(id) && role('driver') && d.assignedDriverId == uid()
-        && d.workshopId == profile(uid()).workshopId;
+        && d.workshopId == profile(uid()).workshopId && notBlocked(d.workshopId);
+    }
+    // The admin can block accounts and decide on workshops, nothing else in a profile.
+    function moderation(a, b) {
+      let keys = b.diff(a).affectedKeys();
+      return a.role in ['customer', 'workshop', 'driver']
+        && keys.hasOnly(['isBlocked', 'status', 'moderatedBy', 'moderatedAt'])
+        && b.get('isBlocked', false) is bool
+        && b.moderatedBy == uid() && b.moderatedAt == request.time
+        && (!keys.hasAny(['status'])
+          || (a.role == 'workshop' && b.status in ['approved', 'rejected', 'pending']));
     }
     match /users/{id} {
+      allow get, list: if admin();
+      allow update: if admin() && moderation(resource.data, request.resource.data);
       allow get: if owns(id) || (workshop() && driverFor(resource.data, uid()));
       allow list: if workshop() && driverFor(resource.data, uid());
       allow create: if selfProfile(request.resource.data, id);
-      allow update: if owns(id) && editProfile(resource.data, request.resource.data);
+      allow update: if owns(id) && notBlocked(id) && editProfile(resource.data, request.resource.data);
       allow update: if owns(id) && role('workshop')
         && changed(resource.data, request.resource.data, ['specializationIds'])
         && specializationIds(request.resource.data.specializationIds);
@@ -113,9 +128,33 @@ service cloud.firestore {
       return config.enabled == true && config.contractVersion == 'users-status-v1'
         && config.reviewsTrustedFrom is timestamp;
     }
-    // A trusted publisher writes only allowlisted public fields.
+    function directoryEntry(d, id) {
+      let shop = getAfter(user(id)).data;
+      return fields(d, ['workshopId', 'displayName', 'imageUrl', 'specializationIds', 'approved',
+          'reviewCount', 'averageRating'])
+        && d.workshopId == id && d.approved == true && filled(d.displayName, 200)
+        && optionalUrl(d.imageUrl) && specializationIds(d.specializationIds)
+        && d.reviewCount is int && d.reviewCount >= 0
+        && (d.averageRating == null || (d.averageRating >= 1 && d.averageRating <= 5))
+        && shop.role == 'workshop' && shop.status == 'approved'
+        && shop.get('isBlocked', false) != true;
+    }
+    match /directoryPublisherConfig/active {
+      allow get: if admin();
+    }
+    match /workshopPublication/{id} {
+      allow read, delete: if admin();
+      allow create, update: if admin()
+        && fields(request.resource.data, ['contractVersion', 'approved', 'publicStorefrontUrl'])
+        && request.resource.data.contractVersion == 'users-status-v1'
+        && request.resource.data.approved is bool
+        && optionalUrl(request.resource.data.publicStorefrontUrl);
+    }
+    // Only the admin or the trusted publisher writes allowlisted public fields.
     match /workshopDirectory/{id} {
       allow read: if resource.data.approved == true && directoryEnabled();
+      allow read, delete: if admin();
+      allow create, update: if admin() && directoryEntry(request.resource.data, id);
     }
     function selectableWorkshop(id) {
       let directory = get(/databases/$(db)/documents/workshopDirectory/$(id)).data;
@@ -184,7 +223,8 @@ service cloud.firestore {
         && t.pickupAddress == o.pickupAddress && t.vehiclePhotoUrls == o.vehiclePhotoUrls;
     }
     function driverActor(o) {
-      return role('driver') && o.assignedDriverId == uid() && driverFor(profile(uid()), o.workshopId);
+      return role('driver') && o.assignedDriverId == uid() && driverFor(profile(uid()), o.workshopId)
+        && notBlocked(o.workshopId);
     }
     function pickupActor(o) {
       return o.get('pickupStatus', '') == 'awaitingWorkshopApproval' ? workshopOf(o) : driverActor(o);
@@ -293,7 +333,7 @@ service cloud.firestore {
     function orderNotification(key, recipient, d) {
       let p = order(d.orderId);
       let b = getAfter(p).data;
-      return verified() && fields(d, ['recipientId', 'orderId', 'type', 'createdAt'])
+      return verified() && notBlocked(uid()) && fields(d, ['recipientId', 'orderId', 'type', 'createdAt'])
         && d.recipientId == recipient && recipient != 'all'
         && key == d.orderId + '_' + d.type && d.createdAt == request.time
         && (d.type == 'newRequest'
@@ -464,6 +504,7 @@ service cloud.firestore {
     function rating(n) { return n is int && n >= 1 && n <= 5; }
     function ratingPair(s, d) { return fields(s, ['rating']) && s.rating == d.rating; }
     match /serviceReviews/{key} {
+      allow get, list: if admin();
       allow get: if participant(get(order(key)).data);
       allow list: if workshopOf(resource.data);
       allow create: if reviewCreate(key, request.resource.data)
